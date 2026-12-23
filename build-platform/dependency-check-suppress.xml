@@ -24,7 +24,7 @@
     GoCD does not use Spring's ServiceExporter in a vulnerable way, as described in https://nvd.nist.gov/vuln/detail/CVE-2016-1000027
     https://github.com/spring-projects/spring-framework/issues/24434 and https://blog.gypsyengineer.com/en/security/detecting-dangerous-spring-exporters-with-codeql.html
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2016-1000027</cve>
   </suppress>
   <suppress>
@@ -33,7 +33,7 @@
     deployment, GoCD uses Jetty rather than Tomcat, and does not have the vulnerable classloader from Tomcat
     required to exploit the vulnerability.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2022-22965</cve>
   </suppress>
   <suppress>
@@ -41,34 +41,41 @@
     GoCD does not allow SpEL expressions to be supplied by users anywhere that can be found, so we do not seem to be
     vulnerable to these issues.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework(\.security)?/spring-.*$</packageUrl>
     <cve>CVE-2022-22950</cve>
     <cve>CVE-2023-20861</cve>
     <cve>CVE-2023-20863</cve>
     <cve>CVE-2024-38808</cve>
-    <cve>CVE-2026-41849</cve>
     <cve>CVE-2026-41850</cve>
     <cve>CVE-2026-41851</cve>
+    <cve>CVE-2026-41852</cve>
+    <cve>CVE-2026-47886</cve>
+    <cve>CVE-2026-59273</cve>
+    <cve>CVE-2026-59283</cve>
+    <cve>CVE-2026-59430</cve>
+    <cve>CVE-2026-59431</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
     GoCD is not affected by these related CVEs as we do not use disallowedFieldPatterns on DataBinders as required to trigger the issue
     as documented in https://spring.io/blog/2022/04/13/spring-framework-data-binding-rules-vulnerability-cve-2022-22968 nor case insensitive
-    authorizations in the related issue at https://spring.io/security/cve-2024-38827 or https://spring.io/security/cve-2025-22233
+    authorizations in the related issue at https://spring.io/security/cve-2025-22233
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2022-22968</cve>
-    <cve>CVE-2024-38820</cve> <!-- trivy only -->
-    <cve>CVE-2024-38827</cve>
     <cve>CVE-2025-22233</cve>
+    <cve>CVE-2026-59374</cve>
+    <cve>CVE-2026-59496</cve>
+    <cve>CVE-2026-123897</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
-    GoCD is not vulnerable to the default as described at https://nvd.nist.gov/vuln/detail/CVE-2022-22970 as we do not
-    rely on data binding for dealing with MultipartFile or javax.servlet.Part objects into models.
+    GoCD is not vulnerable to these as we do not rely on data binding for dealing with MultipartFile or javax.servlet.Part objects into models
+    nor allow users to control data binding paths.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2022-22970</cve>
+    <cve>CVE-2026-59282</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
@@ -76,7 +83,7 @@
     these only affect applications that use UriComponentsBuilder along with validation checks on the host. GoCD and its dependencies
     don't use UriComponentsBuilder at all.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2024-22243</cve>
     <cve>CVE-2024-22259</cve>
     <cve>CVE-2024-22262</cve>
@@ -85,42 +92,49 @@
     <notes><![CDATA[
     GoCD does not use server sent events as required to be affected by https://spring.io/security/cve-2026-22735
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-22735</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
-    GoCD does not use scripting enabled template views as required to be affected by https://spring.io/security/cve-2026-22737
+    GoCD does not use scripting enabled template views or pdfStamperViews as required to be affected.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-22737</cve>
+    <cve>CVE-2026-123889</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
-    According to https://spring.io/security/cve-2026-22740 this only affects webflux applications, which GoCD is not.
+    These vulnerabilities only affects Spring WebFlux applications, which GoCD is not.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework(\.security)?/spring-.*$</packageUrl>
     <cve>CVE-2026-22740</cve>
+    <cve>CVE-2026-41839</cve>
+    <cve>CVE-2026-47891</cve>
+    <cve>CVE-2026-47893</cve>
+    <cve>CVE-2026-59398</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
     According to https://spring.io/security/cve-2026-22741, https://spring.io/security/cve-2026-22745 and
-    https://spring.io/security/cve-2026-41841 these issues only affects serving of static resources via spring-web/webflux.
+    https://spring.io/security/cve-2026-41841 these issues only affect serving of static resources via spring-web/webflux.
     GoCD does not serve static assets from the filesystem via Spring Web resource handler mechanisms (it uses Jetty for
     static assets alongside custom handlers for artifact downloading.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-22741</cve>
     <cve>CVE-2026-22745</cve>
     <cve>CVE-2026-41841</cve>
     <cve>CVE-2026-41842</cve>
+    <cve>CVE-2026-41843</cve>
+    <cve>CVE-2026-59451</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
     GoCD does not appear to configure any `/**` mappings within its configuration, so does not appear to be vulnerable to
     as required to exploit https://spring.io/security/cve-2026-41844
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-41844</cve>
   </suppress>
   <suppress>
@@ -128,17 +142,18 @@
     GoCD does not use parse/use JSPs, so is not vulnerable to the issues with `JavaScriptUtils.javaScriptEscape`
     or JSP Form tags as described in https://spring.io/security/cve-2026-41845 and https://spring.io/security/cve-2026-41846
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-41845</cve>
     <cve>CVE-2026-41846</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
-    It is not believed that there any way within GoCD for a user to supply patterns that will end up in AntPathMatchers
-    as required to exploit https://spring.io/security/cve-2026-41848
+    GoCD is not believed to be vulnerable to these issues with patterns that will end up in AntPathMatchers and does not
+    use regexes in @RequestMappings at all, or for path components.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-41848</cve>
+    <cve>CVE-2026-59429</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
@@ -148,8 +163,39 @@
     masquerading to exploit, and is likely not a realistic attack vector without much more serious breaches. Additionally,
     it requires an external WAF, and allows only WAF bypass. Risk is likely to be zero to minimal.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
     <cve>CVE-2026-41853</cve>
+  </suppress>
+  <suppress>
+    <notes><![CDATA[
+    GoCD does not use XsltView or UrlFileNameView rendering so is not subject to these vulnerabilities.
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
+    <cve>CVE-2026-47884</cve>
+    <cve>CVE-2026-47887</cve>
+  </suppress>
+  <suppress>
+    <notes><![CDATA[
+    While GoCD uses FreeMarker views and SpringTemplateLoader, it does not allow view names to be supplied from
+    arbitrary user input, so not vulnerable to https://spring.io/security/cve-2026-59280
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
+    <cve>CVE-2026-59280</cve>
+    <cve>CVE-2026-123896</cve>
+  </suppress>
+  <suppress>
+    <notes><![CDATA[
+    GoCD does not rely on data binding getFieldError(s) to render responses that would allow cross-site scripting.
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
+    <cve>CVE-2026-59281</cve>
+  </suppress>
+  <suppress>
+    <notes><![CDATA[
+    GoCD does not dynamically build Content-Disposition headers via Spring based on untrusted user input.
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-.*$</packageUrl>
+    <cve>CVE-2026-59314</cve>
   </suppress>
 
   <suppress>
@@ -158,7 +204,7 @@
     ETags and If-Match/If-None-Match on resources it appears to only do so via Rails and Spark
     framework endpoints, not anything that goes via Spring Web.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-web@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-web@.*$</packageUrl>
     <cve>CVE-2024-38809</cve>
   </suppress>
   <suppress>
@@ -166,7 +212,7 @@
     GoCD does not appear to be vulnerable to this as it does not bind @RequestBody byte[]
     attributes as required by https://spring.io/security/cve-2024-38828 to be an issue.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-web@4\.3.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-web@.*$</packageUrl>
     <cve>CVE-2024-38828</cve>
   </suppress>
 
@@ -174,8 +220,8 @@
     <notes><![CDATA[
     This appears to be a false positive. Vulnerability is only reported against Spring `5.2.0` to `5.2.3` (not 4.3)
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-webmvc@4\.3.*$</packageUrl>
-    <vulnerabilityName>CVE-2020-5397</vulnerabilityName>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-webmvc@.*$</packageUrl>
+    <cve>CVE-2020-5397</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
@@ -184,8 +230,8 @@
     This is because in Spring 4.3 all of these log statements are at TRACE level, which are very unlikely to be enabled
     for a GoCD instance in production, and not in the default configuration
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-webmvc@4\.3.*$</packageUrl>
-    <vulnerabilityName>CVE-2021-22060</vulnerabilityName>
+    <packageUrl regex="true">^pkg:maven/org\.springframework/spring-webmvc@.*$</packageUrl>
+    <cve>CVE-2021-22060</cve>
   </suppress>
 
   <suppress>
@@ -194,7 +240,7 @@
     subject to this defect, since it does not alter the security context in the manner required to elevate privileges
     in a small portion of the application and potentially be subject to this defect.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-(core|web|config)@.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security.*$</packageUrl>
     <cve>CVE-2021-22112</cve>
   </suppress>
   <suppress>
@@ -202,23 +248,15 @@
     GoCD does not use RegexRequestMatchers from Spring Security with a value of '.' as required by https://nvd.nist.gov/vuln/detail/CVE-2022-22978
     to be vulnerable to this issue.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-(core|web|config)@.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security.*$</packageUrl>
     <cve>CVE-2022-22978</cve>
-  </suppress>
-  <suppress>
-    <notes><![CDATA[
-    According to https://spring.io/security/cve-2023-20862 this affects 5.7 but not "earlier unsupported versions" so there is no
-    reason to believe it affects Spring Security 4.x and thus seems an OSSIndex false positive.
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-(web|config)@4.*$</packageUrl>
-    <cve>CVE-2023-20862</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
     According to https://spring.io/security/cve-2024-22257 this only affects applications that use AuthenticatedVoter which
     GoCD does not use.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-core@4.*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security.*$</packageUrl>
     <cve>CVE-2024-22257</cve>
   </suppress>
   <suppress>
@@ -268,6 +306,14 @@
     <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-(core|web|config)@.*$</packageUrl>
     <cve>CVE-2026-47838</cve>
   </suppress>
+  <suppress>
+    <notes><![CDATA[
+    False positive as GoCD does not authenticate users with the vulnerable comparison mechanisms noted at
+    https://spring.io/security/cve-2026-59276
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.springframework\.security/spring-security-(core|web|config)@.*$</packageUrl>
+    <cve>CVE-2026-59276</cve>
+  </suppress>
 
   <suppress>
     <notes><![CDATA[
@@ -308,65 +354,15 @@
     <cve>CVE-2021-42392</cve>
     <cve>CVE-2022-23221</cve>
     <cve>CVE-2022-45868</cve>
-    <vulnerabilityName>CVE-2018-14335</vulnerabilityName>
   </suppress>
 
   <suppress>
     <notes><![CDATA[
-    GoCD is not affected by https://nvd.nist.gov/vuln/detail/CVE-2023-36479 since it does not use CgiServlet or CGI at all.
+    False positive as GoCD doest use the static file loading via Spark, but this vulnerability was raised without any
+     validation and should be considered highly likely to be a complete waste of time.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jetty.*/.*@10.*$</packageUrl>
-    <cve>CVE-2023-36479</cve>
-  </suppress>
-  <suppress>
-    <notes><![CDATA[
-    The obscure issue here related to differential parsing of URIs is not likely to be relevant to GoCD since it
-    is intended to be used behind a reverse proxy which will normalise any URIs that come through. It is extremely
-    unlikely that this vulnerable code is relevant in a GoCD context, even if it does affect Jetty 10.0.26.
-    org.eclipse.jetty:jetty-http (go.jar) Fixed: 12.0.31, 12.1.5
-    https://avd.aquasec.com/nvd/cve-2025-11143
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jetty.*/.*@10.*$</packageUrl>
-    <cve>CVE-2025-11143</cve>
-  </suppress>
-  <suppress>
-    <notes><![CDATA[
-    While a private fix (due to EOL) for this issue was released for Jetty 10 in 10.0.28, GoCD does not seem to be
-    vulnerable, via empirical testing with the vulnerability researcher's own tool from https://github.com/JeppW/smugchunks
-    towards basic static retrievals, API requests and others. Review of the write-up https://w4ke.info/2025/06/18/funky-chunks.html
-    does indicate a theoretical issue, however, so this suppression represents a judgment call on risk. Theory here is
-    that GoCD's use of Spring, SparkJava and Rack/Rails is not in practice subject to the same underlying issue as Jetty
-    when operating in the embedded mode.
-    org.eclipse.jetty:jetty-http (go.jar) Fixed: 12.1.7, 12.0.33, 11.0.28, 10.0.28, 9.4.60
-    https://avd.aquasec.com/nvd/cve-2026-2332
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jetty.*/.*@10.*$</packageUrl>
-    <cve>CVE-2026-2332</cve>
-  </suppress>
-  <suppress>
-    <notes><![CDATA[
-    GoCD does not use Jetty JASPI so is not vulnerable to https://nvd.nist.gov/vuln/detail/CVE-2026-5795
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jetty.*/.*@10.*$</packageUrl>
-    <cve>CVE-2026-5795</cve>
-  </suppress>
-
-  <suppress>
-    <notes><![CDATA[
-    False positive due to bad NVD data; this was in fact fixed in 6.10.1, but NVD doesn't seem to know this.
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jgit/org\.eclipse\.jgit.*@6.*$</packageUrl>
-    <cve>CVE-2025-4949</cve>
-  </suppress>
-
-  <suppress until="2026-07-07">
-    <notes><![CDATA[
-    Only affects 3.1.0+ according to maintainer at https://github.com/FasterXML/jackson-databind/security/advisories/GHSA-5jmj-h7xm-6q6v
-    however there is some debate over affected versions, https://github.com/FasterXML/jackson-databind/pull/5964
-    No fix available for now, so suppressing for a week.
-    ]]></notes>
-    <packageUrl regex="true">^pkg:maven/com\.fasterxml\.jackson\.core/jackson-databind@2\..*$</packageUrl>
-    <vulnerabilityName>CVE-2026-54515</vulnerabilityName>
+    <packageUrl regex="true">^pkg:maven/com\.sparkjava/spark-core@.*$</packageUrl>
+    <cve>CVE-2026-17459</cve>
   </suppress>
 
   <suppress>
@@ -401,16 +397,16 @@
     Suppress false positive from bad OSSIndex data on foundation-sites issue which only affects <= 6.3.3 according to https://nvd.nist.gov/vuln/detail/CVE-2020-26304
     ]]></notes>
     <packageUrl regex="true">^pkg:npm/foundation-sites@.*$</packageUrl>
-    <vulnerabilityName>CVE-2020-26304</vulnerabilityName>
+    <cve>CVE-2020-26304</cve>
   </suppress>
 
   <suppress>
     <notes><![CDATA[
     Suppress false positive from bas OSSIndex data on shaded gson issue which actually only affects connect2id according to https://ossindex.sonatype.org/vulnerability/CVE-2025-53864
-    file name: protobuf_java.jar (shaded: com.google.code.gson:gson:2.8.9)
+    file name: protobuf_java.jar (shaded: com.google.code.gson:gson)
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/com\.google\.code\.gson/gson@2\.8\..*$</packageUrl>
-    <vulnerabilityName>CVE-2025-53864</vulnerabilityName>
+    <packageUrl regex="true">^pkg:maven/com\.google\.code\.gson/gson@.*$</packageUrl>
+    <cve>CVE-2025-53864</cve>
   </suppress>
 
   <!-- Suppression rules for dependencies only visible after a ./gradlew prepare (yarn install / bundle install / tw-go-plugins bundled download -->
@@ -432,25 +428,45 @@
 
   <suppress>
     <notes><![CDATA[
-    Suppress false positive from nokogiri. GoCD does not use Ruby/nokogiri to validate docs against HTML schemas, so
-    is not vulnerable to https://github.com/sparklemotion/nokogiri/security/advisories/GHSA-8678-w3jw-xfc2
+    GoCD uses a custom jruby-rack JavaServletStore to back sessions and is thus not vulnerable to these session
+    handling issues within Rails, does not use public actions responses, and does not use each_key from Parameters.
     ]]></notes>
-    <packageUrl regex="true">^pkg:gem/nokogiri@.*$</packageUrl>
-    <cve>CVE-2026-57234</cve>
+    <packageUrl regex="true">^pkg:gem/actionpack@.*$</packageUrl>
+    <cve>CVE-2026-126067</cve>
+    <cve>CVE-2026-126072</cve>
+    <cve>CVE-2026-126073</cve>
+    <cve>CVE-2026-126076</cve>
+    <cve>CVE-2026-126077</cve>
+    <cve>CVE-2026-126081</cve>
+    <vulnerabilityName>GHSA-wm3x-v3qw-4jh3</vulnerabilityName>
+    <vulnerabilityName>GHSA-rwvh-fw6r-pwvp</vulnerabilityName>
+    <vulnerabilityName>GHSA-r9jg-fmfx-2gv6</vulnerabilityName>
+    <vulnerabilityName>GHSA-2586-8ghr-69fj</vulnerabilityName>
+    <vulnerabilityName>GHSA-gmj8-hvj3-49mw</vulnerabilityName>
+    <vulnerabilityName>GHSA-x6mj-8jx9-qhqv</vulnerabilityName>
   </suppress>
   <suppress>
     <notes><![CDATA[
-    Suppress false positives from nokogiri which only affect CRuby; not JRuby.
+    GoCD is not vulnerable to these ActionView issues as does not use highlighters
     ]]></notes>
-    <packageUrl regex="true">^pkg:gem/nokogiri@.*$</packageUrl>
-    <cve>CVE-2026-57235</cve>
-    <cve>CVE-2026-57236</cve>
-    <cve>CVE-2026-57434</cve>
-    <cve>CVE-2026-57435</cve>
-    <cve>CVE-2026-57436</cve>
-    <cve>CVE-2026-57437</cve>
-    <cve>CVE-2026-57438</cve>
+    <packageUrl regex="true">^pkg:gem/actionview@.*$</packageUrl>
+    <cve>CVE-2026-126078</cve>
+    <cve>CVE-2026-126079</cve>
+    <vulnerabilityName>GHSA-2p2f-4rq4-gjwc</vulnerabilityName>
+    <vulnerabilityName>GHSA-rq8q-p985-fjq7</vulnerabilityName>
+    <vulnerabilityName>GHSA-v6rj-xm57-3p59</vulnerabilityName>
+    <vulnerabilityName>GHSA-68p9-83h6-5wpj</vulnerabilityName>
   </suppress>
+  <suppress>
+    <notes><![CDATA[
+    GoCD is not vulnerable to this ActiveSupport issue as is not used with actioncable, as is required for
+    exploitation.
+    ]]></notes>
+    <packageUrl regex="true">^pkg:gem/activesupport@.*$</packageUrl>
+    <cve>CVE-2026-126080</cve>
+    <vulnerabilityName>GHSA-8474-xrp6-wh69</vulnerabilityName>
+  </suppress>
+
   <suppress>
     <notes><![CDATA[
     Suppress false positives from nokogiri-java via embedded xercesImpl-2.12.2.jar which claim something specify to JBoss
@@ -459,8 +475,8 @@
     on conversation at https://github.com/dependency-check/DependencyCheck/issues/4614
     ]]></notes>
     <packageUrl regex="true">^pkg:maven/xerces/xercesImpl@.*$</packageUrl>
-    <vulnerabilityName>CVE-2017-7503</vulnerabilityName>
-    <vulnerabilityName>CVE-2017-10355</vulnerabilityName>
+    <cve>CVE-2017-7503</cve>
+    <cve>CVE-2017-10355</cve>
   </suppress>
   <suppress>
     <notes><![CDATA[
@@ -475,24 +491,28 @@
     <cve>CVE-2023-26119</cve>
     <cve>CVE-2023-49093</cve>
     <cve>CVE-2024-23635</cve>
+    <cve>CVE-2026-104828</cve>
+  </suppress>
+  <suppress>
+    <notes><![CDATA[
+    Suppress false positives from nokogiri-java via embedded xalan and xalan's embedded BCEL. We do not rely on Nokogiri to do any XSLT
+    transforms via Ruby code. xalan-2.7.3.jar (shaded: org.apache.bcel:bcel:6.7.0)
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/org\.apache\.bcel/bcel@.*$</packageUrl>
+    <cve>CVE-2026-94114</cve>
+    <cve>CVE-2026-105111</cve>
+    <cve>CVE-2026-138277</cve>
   </suppress>
 
   <suppress>
     <notes><![CDATA[
-    Suppress false positive from jline 2.14.16 embedded within jruby-stdlib. This issue appears to only apply to jline 3.x where 2.x is not vulnerable
-    after reading https://nvd.nist.gov/vuln/detail/CVE-2023-50572 and https://github.com/jline/jline3/issues/909 (different project to jline 2)
+    Suppress false positives from jline 2.14.6 embedded within jruby-stdlib. These issue appear to only apply to
+    jline-groovy and jline-remote-telnet, not the main jline artifact.
     ]]></notes>
-    <packageUrl regex="true">^pkg:maven/jline/jline@2\..*$</packageUrl>
+    <packageUrl regex="true">^pkg:maven/jline/jline@.*$</packageUrl>
     <cve>CVE-2023-50572</cve>
-  </suppress>
-
-  <suppress>
-    <notes><![CDATA[
-    Suppress false positive from the JSON Config repo plugin at plugins-{version}.zip/gocd-json-config-plugin.jar. This plugin is being mis-identified as the json-c project which is completely different.
-    Not sure if/how this can be fixed upstream in OWASP Dependency Check as in our case it's being reported against a SHA for the plugin jar itself which
-    does not have a Maven identifier.
-    ]]></notes>
-    <cpe>cpe:/a:json-c:json-c</cpe>
+    <cve>CVE-2026-56740</cve>
+    <cve>CVE-2026-56741</cve>
   </suppress>
 
 </suppressions>

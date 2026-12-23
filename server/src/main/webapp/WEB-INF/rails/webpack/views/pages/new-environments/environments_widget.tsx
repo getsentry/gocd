@@ -15,6 +15,7 @@
  */
 
 import {docsUrl} from "gen/gocd_version";
+import {caseInsensitiveCompare} from "helpers/string-plus";
 import {MithrilViewComponent} from "jsx/mithril-component";
 import _ from "lodash";
 import m from "mithril";
@@ -105,7 +106,7 @@ export class EnvironmentWidget extends MithrilViewComponent<EnvAttrs> {
 export class EnvironmentsWidget extends MithrilViewComponent<Attrs> {
   public static helpText(){
     return <ul>
-      <li>Click on "Add Environment" to add a new environment.</li>
+      <li>Click on "Create Environment" to add a new environment.</li>
       <li>An Environment is a grouping of pipelines and agents.</li>
       <li>By assigning an agent to an environment, it will be used to run only those jobs that belong to the pipelines of that environment.</li>
       <li>An agent can belong to more than one environment. A pipeline can, however, only be assigned to a single environment.
@@ -129,9 +130,11 @@ export class EnvironmentsWidget extends MithrilViewComponent<Attrs> {
     }
 
     return <div>
-      {vnode.attrs.environments().map((environment: any) => {
-        return <EnvironmentWidget {...vnode.attrs} environment={environment}/>;
-      })}
+      {Array.from(vnode.attrs.environments())
+        .sort((a, b) => caseInsensitiveCompare(a.name(), b.name()))
+        .map((environment) => {
+          return <EnvironmentWidget {...vnode.attrs} environment={environment}/>;
+        })}
     </div>;
 
   }

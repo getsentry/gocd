@@ -119,8 +119,9 @@ export class RolesPage extends Page<null, State> {
   }
 
   headerPanel(vnode: m.Vnode<null, State>) {
-    const headerButtons = [(<Buttons.Primary data-test-id="role-add-button"
-                                             onclick={vnode.state.onAdd.bind(vnode.state)}>Add</Buttons.Primary>)];
+    const headerButtons = [(<Buttons.Primary icon={Buttons.ButtonIcon.ADD}
+                                             data-test-id="role-add-button"
+                                             onclick={vnode.state.onAdd.bind(vnode.state)}>Create Role</Buttons.Primary>)];
 
     return <HeaderPanel title={this.pageName()} buttons={headerButtons} help={this.helpText()}/>;
   }
@@ -132,12 +133,12 @@ export class RolesPage extends Page<null, State> {
                       this.pageState           = PageState.OK;
                       const allAuthPluginInfos = successResponse.body;
                       vnode.state.pluginInfos  = allAuthPluginInfos.getPluginInfosWithAuthorizeCapabilities();
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
 
                     results[1].do((successResponse: SuccessResponse<AuthConfigs>) => {
                       this.pageState          = PageState.OK;
                       vnode.state.authConfigs = (successResponse.body);
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
 
                     results[2].do((successResponse: SuccessResponse<RolesWithSuggestions>) => {
                       this.pageState    = PageState.OK;
@@ -145,7 +146,7 @@ export class RolesPage extends Page<null, State> {
                       successResponse.body.autoCompletion.forEach((suggestion) => {
                         vnode.state.resourceAutocompleteHelper().set(suggestion.key, ["*"].concat(suggestion.value));
                       });
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
                   });
   }
 

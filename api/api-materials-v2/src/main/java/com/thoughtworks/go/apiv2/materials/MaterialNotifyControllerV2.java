@@ -59,10 +59,6 @@ public class MaterialNotifyControllerV2 extends ApiController implements SparkSp
     @Override
     public void setupRoutes(GlobalExceptionMapper exceptionMapper) {
         path(controllerBasePath(), () -> {
-            before("", mimeType, this::setContentType);
-            before("/*", mimeType, this::setContentType);
-            before("", mimeType, this::verifyContentType);
-            before("/*", mimeType, this::verifyContentType);
             before("", this.mimeType, this.apiAuthorizationHelper::checkAdminUserAnd403);
             before("/*", this.mimeType, this.apiAuthorizationHelper::checkAdminUserAnd403);
             post(Routes.MaterialNotify.SVN, mimeType, this::svnNotify);
@@ -106,7 +102,7 @@ public class MaterialNotifyControllerV2 extends ApiController implements SparkSp
 
     private String notify(Request req, Response res, String materialType, String paramName, String paramValue) throws IOException {
         Map<String, String> params = new HashMap<>();
-        params.put(MaterialUpdateService.TYPE, materialType);
+        params.put(MaterialUpdateService.POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE, materialType);
         params.put(paramName, paramValue);
 
         HttpLocalizedOperationResult result = new HttpLocalizedOperationResult();

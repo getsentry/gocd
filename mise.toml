@@ -15,14 +15,14 @@ java = [
   "temurin-25.0.5.1+2.0.LTS",
   { version = "temurin-jre-25.0.5.1+2.0.LTS", os = ["linux"] },
 ]
-node = "24.24.0"
+node = "26.15.0"
 
 # Unit tests only
 ant = "1.10.17"
 
 # devEngines in server/src/main/webapp/WEB-INF/rails/package.json has this version and checksum.
 [tools."http:yarn"]
-version = "4.17.0"
+version = "4.19.0"
 url = "https://repo.yarnpkg.com/{{ version }}/packages/yarnpkg-cli/bin/yarn.js"
-checksum = "sha256:ea2af31ee4a6535e8559e3e1a6e34cb716112c9bed86edea71c3a5b36d472265"
+checksum = "sha256:070ffef2a2b6877cd871864c16e29e8dd64a1a69cb493aaf4836c9d53c143163"
 bin = "yarn"

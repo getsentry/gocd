@@ -26,7 +26,7 @@ abstract class JRuby extends JavaExec {
     '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED',  //          Often needed by bundler and such to fork processes
     '--enable-native-access=ALL-UNNAMED',            // JDK 25+: Needed by com.kenai.jffi.internal.StubLoader at least
     '--sun-misc-unsafe-memory-access=allow',         // JDK 25+: sun.misc.Unsafe needed by concurrent-ruby's ConcurrentHashMapV8 (used by Rails) at least
-    '-XX:+IgnoreUnrecognizedVMOptions',              // JDK <25: Allow use of --sun-misc-unsafe-memory-access on older JVMs without errors
+    '-XX:+UseCompactObjectHeaders',                  // JDK 25+: Reduce memory usage where possible
   ]
 
   static jrubySystemProperties = [

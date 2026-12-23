@@ -35,8 +35,8 @@ import * as Buttons from "views/components/buttons";
 import {FlashMessage, MessageType} from "views/components/flash_message";
 import {SearchField} from "views/components/forms/input_fields";
 import {HeaderPanel} from "views/components/header_panel";
-import {ConfigReposWidget} from "views/pages/config_repos/config_repos_widget";
 import {ConfigRepoVM, WebhookUrlGenerator} from "views/pages/config_repos/config_repo_view_model";
+import {ConfigReposWidget} from "views/pages/config_repos/config_repos_widget";
 import {NewConfigRepoModal} from "views/pages/config_repos/modals";
 import {Page, PageState} from "views/pages/page";
 import {AddOperation, FlashContainer, RequiresPluginInfos, SaveOperation} from "views/pages/page_operations";
@@ -194,7 +194,8 @@ export class ConfigReposPage extends Page<null, State> {
                      dataTestId={"search-box"}
                      placeholder="Search Config Repo"/>
       </div>,
-      <Buttons.Primary onclick={vnode.state.onAdd.bind(vnode.state)}>Add</Buttons.Primary>
+      <Buttons.Primary icon={Buttons.ButtonIcon.ADD}
+                       onclick={vnode.state.onAdd.bind(vnode.state)}>Create Config Repository</Buttons.Primary>
     ];
     return <HeaderPanel title="Config Repositories" buttons={headerButtons} help={this.helpText()}/>;
   }

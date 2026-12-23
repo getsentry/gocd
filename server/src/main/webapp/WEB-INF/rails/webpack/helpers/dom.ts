@@ -32,6 +32,7 @@ export function el(tag: HTMLElement | string, options: any, children: Child | Ch
         if ("function" === typeof value) {
           n.addEventListener(evt, value);
         } else {
+          // eslint-disable-next-line no-console
           console.warn(`Ignoring non-function event handler for ${key}. Only function references are allowed.`);
         }
       } else {

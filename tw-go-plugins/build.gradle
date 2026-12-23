@@ -24,37 +24,37 @@ def dependencies = [
   new GithubArtifact(
     user: 'gocd',
     repo: 'gocd-ldap-authentication-plugin',
-    tagName: 'v4.0.0-535',
-    asset: 'gocd-ldap-authentication-plugin-4.0.0-535.jar',
-    checksum: 'ea25ae53d1d769fe1e36fd353ea3be0b9a9e9765d9ee0db1b0097249ae5f2af2'
+    tagName: 'v4.0.2-550',
+    asset: 'gocd-ldap-authentication-plugin-4.0.2-550.jar',
+    checksum: '23e3e678ebbec76c5c1de2698f27cbdd072d7614bd2a0d9b9256c001895115a1'
   ),
   new GithubArtifact(
     user: 'gocd',
     repo: 'gocd-filebased-authentication-plugin',
-    tagName: 'v3.0.0-418',
-    asset: 'gocd-filebased-authentication-plugin-3.0.0-418.jar',
-    checksum: 'a404b8940615829f68f9e339f07b0422b655409dc16d9d119e93f6847d77449c'
+    tagName: 'v3.0.1-433',
+    asset: 'gocd-filebased-authentication-plugin-3.0.1-433.jar',
+    checksum: '75073bf30c7d3a5f0c9b84c70aca7a996aea51bb45a03cd6e276f8176aa578e9'
   ),
   new GithubArtifact(
     user: 'tomzo',
     repo: 'gocd-yaml-config-plugin',
-    tagName: 'v2.0.0-541',
-    asset: 'yaml-config-plugin-2.0.0-541.jar',
-    checksum: '73921fd31494a17e54164816109e51ba85dfdc24055351e503c5c6684f4708af'
+    tagName: 'v2.1.1-557',
+    asset: 'yaml-config-plugin-2.1.1-557.jar',
+    checksum: '098e10526529e65854eb997b76edd8e00fe6a1b79fd30c137483c8326d3d4463'
   ),
   new GithubArtifact(
     user: 'tomzo',
     repo: 'gocd-json-config-plugin',
-    tagName: 'v2.0.0-387',
-    asset: 'json-config-plugin-2.0.0-387.jar',
-    checksum: '7e8b9e6317859b84c033df30e53b58e0443d85de24cfba6b26a6a30c55f806c7'
+    tagName: 'v2.1.0-398',
+    asset: 'json-config-plugin-2.1.0-398.jar',
+    checksum: 'ac7f8cecc189b655af934c5968563e7a108eef552fb5920c78fdc4e1f24bafe7'
   ),
   new GithubArtifact(
     user: 'gocd',
     repo: 'gocd-file-based-secrets-plugin',
-    tagName: 'v2.0.0-437',
-    asset: 'gocd-file-based-secrets-plugin-2.0.0-437.jar',
-    checksum: 'be67fc68bab55719a45e71f2878d5d9ec4ccff0173727ff1acc07e116ad5314c'
+    tagName: 'v2.0.1-448',
+    asset: 'gocd-file-based-secrets-plugin-2.0.1-448.jar',
+    checksum: '6c55c014918946e6ac5cef5344935ab1c5335ed70cb8b281c44e036c3ba6a5ca'
   )
 ]
 

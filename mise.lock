@@ -20,21 +20,21 @@ checksum = "sha256:9dc984c208585461e81ab34e9bbbfd9b25459956d7b105169ce9f148feded
 url = "https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.17-bin.tar.gz"
 
 [[tools."http:yarn"]]
-version = "4.17.0"
+version = "4.19.0"
 backend = "http:yarn"
-specifiers = ["4.17.0"]
+specifiers = ["4.19.0"]
 
 [tools."http:yarn"."platforms.linux-arm64"]
-checksum = "sha256:ea2af31ee4a6535e8559e3e1a6e34cb716112c9bed86edea71c3a5b36d472265"
-url = "https://repo.yarnpkg.com/4.17.0/packages/yarnpkg-cli/bin/yarn.js"
+checksum = "sha256:070ffef2a2b6877cd871864c16e29e8dd64a1a69cb493aaf4836c9d53c143163"
+url = "https://repo.yarnpkg.com/4.19.0/packages/yarnpkg-cli/bin/yarn.js"
 
 [tools."http:yarn"."platforms.linux-x64"]
-checksum = "sha256:ea2af31ee4a6535e8559e3e1a6e34cb716112c9bed86edea71c3a5b36d472265"
-url = "https://repo.yarnpkg.com/4.17.0/packages/yarnpkg-cli/bin/yarn.js"
+checksum = "sha256:070ffef2a2b6877cd871864c16e29e8dd64a1a69cb493aaf4836c9d53c143163"
+url = "https://repo.yarnpkg.com/4.19.0/packages/yarnpkg-cli/bin/yarn.js"
 
 [tools."http:yarn"."platforms.macos-arm64"]
-checksum = "sha256:ea2af31ee4a6535e8559e3e1a6e34cb716112c9bed86edea71c3a5b36d472265"
-url = "https://repo.yarnpkg.com/4.17.0/packages/yarnpkg-cli/bin/yarn.js"
+checksum = "sha256:070ffef2a2b6877cd871864c16e29e8dd64a1a69cb493aaf4836c9d53c143163"
+url = "https://repo.yarnpkg.com/4.19.0/packages/yarnpkg-cli/bin/yarn.js"
 
 [[tools.java]]
 version = "temurin-25.0.5.1+2.0.LTS"
@@ -67,18 +67,18 @@ checksum = "sha256:2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17
 url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz"
 
 [[tools.node]]
-version = "24.24.0"
+version = "26.15.0"
 backend = "core:node"
-specifiers = ["24.24.0"]
+specifiers = ["26.15.0"]
 
 [tools.node."platforms.linux-arm64"]
-checksum = "sha256:b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
-url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz"
+checksum = "sha256:7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz"
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
-url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
+checksum = "sha256:a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz"
 
 [tools.node."platforms.macos-arm64"]
-checksum = "sha256:a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"
-url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"
+checksum = "sha256:6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz"

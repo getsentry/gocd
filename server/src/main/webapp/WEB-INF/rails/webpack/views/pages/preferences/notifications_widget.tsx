@@ -16,8 +16,8 @@
 
 import {docsUrl} from "gen/gocd_version";
 import {MithrilViewComponent} from "jsx/mithril-component";
+import _ from "lodash";
 import m from "mithril";
-import s from "underscore.string";
 import {ButtonIcon, Primary} from "views/components/buttons";
 import {Delete, Edit, IconGroup} from "views/components/icons";
 import {Link} from "views/components/link";
@@ -34,7 +34,7 @@ export class NotificationsWidget extends MithrilViewComponent<Attrs> {
     if (vnode.attrs.notificationVMs().entity().length === 0) {
       msgOrFilters = <div className={styles.tips} data-test-id="notification-filters-info">
         <ul>
-          <li>Click on "Add Notification Filter" to add a new email notification filter.</li>
+          <li>Click on "Create Notification Filter" to add a new email notification filter.</li>
           <li>Notifications will only work if security is enabled and mailhost information is correct. You can read more
             from <Link href={docsUrl("configuration/dev_notifications.html")} target="_blank" externalLinkIcon={true}>here</Link>.
           </li>
@@ -52,7 +52,7 @@ export class NotificationsWidget extends MithrilViewComponent<Attrs> {
                    disabled={!vnode.attrs.isSMTPConfigured}
                    title={this.getTitle(vnode.attrs.isSMTPConfigured, 'add')}
                    dataTestId={"notification-filter-add"}
-                   onclick={vnode.attrs.onAddFilter.bind(this)}>Add Notification Filter</Primary>
+                   onclick={vnode.attrs.onAddFilter.bind(this)}>Create Notification Filter</Primary>
         </div>
       </div>
       {msgOrFilters}
@@ -83,7 +83,7 @@ export class NotificationsWidget extends MithrilViewComponent<Attrs> {
 
   private getTitle(isSMTPConfigured: boolean, action: 'add' | 'edit') {
     if (isSMTPConfigured) {
-      return `${s.capitalize(action)} Notification Filter`;
+      return `${_.upperFirst(action)} Notification Filter`;
     }
     return `Cannot ${action} filter as SMTP settings has not been configured`;
   }

@@ -7,8 +7,8 @@ builds and runs as Sentry's deploy service (prod: `deploy.getsentry.net`).
 
 - Default branch: `prod`. The server image builds the commit pinned in devinfra-deployment-service's
   `gocd_server/gocd-fork-commit`, not the tip of `prod`.
-- Upstream baseline: release `26.1.0`, commit `55b7b460510bb739c1ae6d226ff7fb650596dca2`.
-  Fork upgrades keep upstream history with a merge; compare fork patches against that tag.
+- Upstream baseline: `master` at `e9e94db528efc3614632e4b8c1a17dbe98a265b3`, which is unreleased
+  26.3.0. Fork upgrades keep upstream history with a merge; compare fork patches against that commit.
   GoCD version is defined by `GO_VERSION_SEGMENTS` in `build.gradle`.
 - No CI runs here (`.github/` was removed). The build that matters runs in
   devinfra-deployment-service's Cloud Build; see
@@ -18,7 +18,7 @@ builds and runs as Sentry's deploy service (prod: `deploy.getsentry.net`).
 
 ## Local setup
 
-`mise.toml` pins JDK 25, Node 24, Yarn and Ant, and `mise.lock` pins their checksums. The
+`mise.toml` pins JDK 25, Node 26, Yarn and Ant, and `mise.lock` pins their checksums. The
 `Dockerfile` installs the same versions from the same files. Java 21 is the runtime minimum.
 
 ```sh
@@ -85,20 +85,14 @@ cd server/src/main/webapp/WEB-INF/rails && mise exec -- yarn run jasmine-ci
 
 ## What this fork changes
 
-`git diff 26.1.0..prod` shows the full set. Keep this list current when adding or dropping a
+`git diff e9e94db528..prod` shows the full set. Keep this list current when adding or dropping a
 patch, and re-check each item when merging from upstream. The Git clone test uses a fresh
 directory; preserve this isolation when testing retries. Add behavior tests when touching a patch.
 
 Deploy safety:
 
-- Git materials retry clone, fetch, and unshallow up to 3 times, 5 s apart:
+- Git materials retry clone, fetch, deepen, and unshallow up to 3 times, 5 s apart:
   `SCMCommand.runWithRetries`, `SCMCommand.runCascadeWithRetries`, `GitCommand.MAX_RETRIES`.
-- When a shallow clone is missing the oldest revision of a build's change range, the first retry
-  fetches 100 more commits with `git fetch --deepen=100` instead of `--depth=100`. Clone depth
-  counts from the branch tip, so commits pushed after the revision being built leave the oldest
-  one out; `--depth=100` resets the clone to 100 commits from the tip (shallower than the clone
-  for ranges over ~100), so it always fell through to fetching the full history:
-  `GitCommand.deepen`, `GitMaterial.unshallowIfNeeded`.
 - The dashboard has no one-click "Trigger" button. "Trigger with Options" refuses to run until a
   material revision is selected, because otherwise GoCD re-runs the previous run's materials instead
   of the latest: `webpack/views/dashboard/pipeline_operations_widget.js.msx`,
@@ -120,13 +114,7 @@ Security:
   version. CVE-2022-25869 depends on Internet Explorer's page-cache behavior; Internet Explorer is
   not in GoCD's supported browser list. The `angular-resource` module is not bundled by this fork, so
   CVE-2023-26117's `$resource` path is not present in GoCD's AngularJS integration.
-- Rails' `yarn.lock` resolves js-yaml 4.x to 4.3.2 and 3.x to 3.15.2, the patched releases for the
-  merge-source CPU and ordered-map CPU advisories. These remain transitive build dependencies.
-- JRuby 10.0.8.1 (Ruby 3.4), jruby-rack 1.3.1, Rails 8.0 and Rack 3.2, ahead of upstream 26.1's
-  JRuby 9.4 and Rails 7.2. The fixed Rails, Nokogiri, Loofah and rails-html-sanitizer releases need
-  Ruby 3.2+. The JRuby part is upstream's gocd/gocd#14536; Rails 8.0 is ours, because Rails 7.2 has
-  no fixed release. `config/initializers/jsroutes.rb` restores `Dir.exists?` for js-routes at asset
-  build time. Upstream 26.2 removes js-routes, so drop that then.
+- Rails 8.0. Upstream is on 7.2, which has no release with the current security fixes.
 - An XXE fix in `GoConfigService` was merged (#18) and then reverted (#28). The revert gives no
   reason, so find out why before re-applying it.
 
@@ -142,8 +130,6 @@ Build:
   the revision from `GOCD_GIT_REVISION` and `GOCD_DIST_VERSION` for it.
 - `mise.toml` pins exact versions, `mise.lock` pins their checksums, and Yarn comes from mise
   instead of Corepack.
-- Tanuki 3.6.5 downloads from its upstream source with a verified SHA-256
-  (`installers/tanuki.gradle`). The old GCS mirror has only 3.5.60.
 
 ## Contracts devinfra-deployment-service relies on
 
@@ -178,9 +164,9 @@ Breaking any of these breaks GoCD's own deploy. Change both repos together.
     and `/go/api/stages/{pipeline}/{stage}/history`.
   - `/go/api/users` (v3) and `/go/api/admin/encrypt` (v1).
 - **Plugin API compatibility** for every plugin in [GoCD plugins in use](#gocd-plugins-in-use).
-- **Agent version skew.** Elastic agents run an upstream go-agent tarball (26.1.0-22803, from
-  devinfra's `gocd_agent/Dockerfile`), not a build of this repo. Bump that tarball when a server
-  change needs newer agents.
+- **Agent version skew.** Elastic agents run an upstream go-agent tarball (26.2.0-23275, from
+  devinfra's `gocd_agent/Dockerfile`), not a build of this repo. It downloads the agent code from the
+  server at startup. Bump the tarball when a server change needs a newer bootstrapper.
 
 ## How devinfra-deployment-service uses GoCD
 
@@ -224,7 +210,7 @@ namespace `gocd`, using `helm-values.yaml.tftpl`:
 - A GCE ingress behind IAP. Access is granted to `role-deploy-user@sentry.io` and a handful of
   service accounts (GitHub Actions pipeline validation, eng-pipes, devinfra-metrics,
   incident-scout-bot, Babysitter).
-- One static agent pinned to `gocd/gocd-agent-debian-13:v26.1.0`, meant for trivial jobs that
+- One static agent pinned to `gocd/gocd-agent-debian-13:v26.2.0`, meant for trivial jobs that
   need no credentials. Everything else runs on elastic agents.
 - Plugins installed through `GOCD_PLUGIN_INSTALL_*` env vars (see
   [GoCD plugins in use](#gocd-plugins-in-use)).
@@ -284,7 +270,7 @@ contains:
   `gocd/**/*.jsonnet,gocd/**/jsonnetfile.json,gocd/pipelines/*.yaml`. The rest default to the
   bundled `yaml.config.plugin` with `gocd/**/*.yaml`. devinfra-deployment-service itself uses YAML
   from `gocd/production/**/*.yaml`.
-- **Agent image:** `gocd_agent/Dockerfile` (Python 3.13 + upstream go-agent 26.1.0-22803 + JRE 21)
+- **Agent image:** `gocd_agent/Dockerfile` (Python 3.13 + upstream go-agent 26.2.0-23275 + JRE 21)
   bundles terraform, gcloud, kubectl, helm, sentry-cli, jq/yq, uv, and the `devinfra` CLIs from
   `gocd_agent/scripts` (`checks-*`, `gocd-*`, `k8s-*`, ...).
 - **Tasks:** jobs are `script:` tasks, which run through the script-executor plugin.
@@ -332,14 +318,14 @@ These plugins are bundled into the server zip by this repo (`tw-go-plugins/build
 
 | Plugin | Version | Used by devinfra-deployment-service? |
 | --- | --- | --- |
-| `tomzo/gocd-yaml-config-plugin` (`yaml.config.plugin`) | v2.0.0-541 | Yes: the default `plugin-id` for deploy targets, including devinfra-deployment-service's own pipelines |
-| `tomzo/gocd-json-config-plugin` | v2.0.0-387 | No |
-| `gocd/gocd-ldap-authentication-plugin` | v4.0.0-535 | No |
-| `gocd/gocd-filebased-authentication-plugin` | v3.0.0-418 | No |
-| `gocd/gocd-file-based-secrets-plugin` | v2.0.0-437 | No |
+| `tomzo/gocd-yaml-config-plugin` (`yaml.config.plugin`) | v2.1.1-557 | Yes: the default `plugin-id` for deploy targets, including devinfra-deployment-service's own pipelines |
+| `tomzo/gocd-json-config-plugin` | v2.1.0-398 | No |
+| `gocd/gocd-ldap-authentication-plugin` | v4.0.2-550 | No |
+| `gocd/gocd-filebased-authentication-plugin` | v3.0.1-433 | No |
+| `gocd/gocd-file-based-secrets-plugin` | v2.0.1-448 | No |
 
-## Upgrade evidence
+## Upgrades
 
-See [GoCD 26.1 upgrade review](docs/gocd-upgrade-26.1.md) for release/API review, fork patch
-disposition, plugin inventory, validation results, and staging gates. The upgrade steps and
-smoke test live in `../devinfra-deployment-service/gocd_server/README.md`.
+[Upstream upgrade review](docs/upstream-upgrade.md) covers the last merge from upstream: what changed
+for us, the dropped patches, open security findings, and how to roll back. The upgrade steps and smoke
+test are in `../devinfra-deployment-service/gocd_server/README.md`.

@@ -90,7 +90,7 @@ public class InitialContextProvider {
         context.put("spaRefreshInterval", SystemEnvironment.goSpaRefreshInterval());
         context.put("spaTimeout", SystemEnvironment.goSpaTimeout());
         context.put("showAnalyticsDashboard", showAnalyticsDashboard());
-        context.put("devMode", !new SystemEnvironment().useCompressedJs());
+        context.put("devMode", new SystemEnvironment().isDevMode());
         context.put("serverSiteUrls", GSON.toJson(serverConfigService.getServerSiteUrls()));
         return context;
     }
@@ -104,7 +104,7 @@ public class InitialContextProvider {
     }
 
     private boolean showAnalyticsDashboard() {
-        return securityService.isUserAdmin(SessionUtils.currentUsername()) && supportsAnalyticsDashboard();
+        return securityService.hasAdminPermission(SessionUtils.currentUsername()) && supportsAnalyticsDashboard();
     }
 
     private boolean supportsAnalyticsDashboard() {

@@ -42,7 +42,6 @@ import com.thoughtworks.go.spark.GlobalExceptionMapper;
 import com.thoughtworks.go.spark.spring.SparkSpringController;
 import com.thoughtworks.go.util.FileUtil;
 import com.thoughtworks.go.util.SystemEnvironment;
-import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -116,8 +115,8 @@ public class PipelinesAsCodeInternalControllerV1 extends ApiController implement
     @Override
     public void setupRoutes(GlobalExceptionMapper exceptionMapper) {
         path(controllerBasePath(), () -> {
-            before(PREVIEW, this.mimeType, this::setContentType, this::verifyContentType, this.apiAuthorizationHelper::checkAdminUserAnd403);
-            before(CONFIG_FILES, this.mimeType, this::setContentType, this::verifyContentType, this.apiAuthorizationHelper::checkAdminUserAnd403);
+            before(PREVIEW, this.mimeType, this.apiAuthorizationHelper::checkAdminUserAnd403);
+            before(CONFIG_FILES, this.mimeType, this.apiAuthorizationHelper::checkAdminUserAnd403);
 
             post(PREVIEW, this.mimeType, this::preview);
 
@@ -169,7 +168,7 @@ public class PipelinesAsCodeInternalControllerV1 extends ApiController implement
             return MessageJson.create(e.getMessage());
         } finally {
             if (null != folder) {
-                FileUtils.deleteQuietly(folder);
+                FileUtil.deleteQuietly(folder);
             }
         }
     }

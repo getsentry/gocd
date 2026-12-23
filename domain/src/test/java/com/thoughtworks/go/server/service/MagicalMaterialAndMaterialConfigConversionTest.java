@@ -64,31 +64,30 @@ public class MagicalMaterialAndMaterialConfigConversionTest {
     private static final PackageDefinition packageDefinition = PackageDefinitionMother.create("id", "name1", new Configuration(create("k2", false, "v2")), packageRepo);
     private static final SCM scmConfig = SCMMother.create("scm-id", "scm-name", "plugin-id", "1.0", new Configuration(create("k1", false, "v1")));
 
-    private static final Map<Class<?>, String[]> fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack = new HashMap<>();
+    private static final Map<Class<?>, String[]> fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack = Map.of(
+        GitMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"},
+        HgMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"},
+        SvnMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"},
+        P4MaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"},
+        TfsMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"},
+        PackageMaterialConfig.class, new String[]{"filter", "packageId", "packageDefinition", "fingerprint"},
+        PluggableSCMMaterialConfig.class, new String[]{"filter", "scmId", "scmConfig", "fingerprint"},
+        DependencyMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"}
+    );
+
     private final MaterialConfigConverter materialConfigConverter = new MaterialConfigConverter();
 
     @SuppressWarnings("unused")
     private static Stream<MaterialConfig> testMaterials() {
         return Stream.of(
                 svn(url("svn-url"), "user", "pass", true, true, filterFor("*.txt"), false, "folder", cis("name1")),
-                git(url("git-url"), null, "pass", "branch", "submodule", true, filterFor("*.doc"), false, "folder", cis("gitMaterial"), false),
+                git(url("git-url"), null, "pass", "branch", true, filterFor("*.doc"), false, "folder", cis("gitMaterial"), false),
                 hg(new HgUrlArgument("hg-url"), null, "pass", null, true, filterFor("*.png"), false, "folder", cis("hgMaterial")),
                 p4("localhost:9090", "user", "pass", true, "view", cis("p4Material"), true, filterFor("*.jpg"), false, "folder"),
                 tfs(url("tfs-url"), "user", "domain", "pass", "prj-path", true, filterFor("*.txt"), false, "folder", cis("tfsMaterial")),
                 new PackageMaterialConfig(cis("name"), "pkg-id", packageDefinition),
                 new PluggableSCMMaterialConfig(cis("name"), scmConfig, "folder", filterFor("*.txt"), false),
                 new DependencyMaterialConfig(cis("name1"), cis("pipeline1"), cis("stage1")));
-    }
-
-    static {
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(GitMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(HgMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(SvnMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(P4MaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(TfsMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(PackageMaterialConfig.class, new String[]{"filter", "packageId", "packageDefinition", "fingerprint"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(PluggableSCMMaterialConfig.class, new String[]{"filter", "scmId", "scmConfig", "fingerprint"});
-        fieldsWhichShouldBeIgnoredWhenSavedInDbAndGotBack.put(DependencyMaterialConfig.class, new String[]{"filter", "secretParamsForPassword", "goCipher"});
     }
 
     @ParameterizedTest

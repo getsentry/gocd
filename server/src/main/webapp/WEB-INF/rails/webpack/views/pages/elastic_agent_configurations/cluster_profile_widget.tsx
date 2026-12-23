@@ -22,8 +22,8 @@ import m from "mithril";
 import Stream from "mithril/stream";
 import {ClusterProfile, ElasticAgentProfile, ElasticAgentProfiles} from "models/elastic_profiles/types";
 import {Configurations} from "models/shared/configuration";
-import {ElasticAgentExtension} from "models/shared/plugin_infos_new/extensions";
 import {ExtensionTypeString} from "models/shared/plugin_infos_new/extension_type";
+import {ElasticAgentExtension} from "models/shared/plugin_infos_new/extensions";
 import {PluginInfo, PluginInfos} from "models/shared/plugin_infos_new/plugin_info";
 import * as Buttons from "views/components/buttons";
 import {ButtonIcon} from "views/components/buttons";
@@ -145,15 +145,15 @@ export class ClusterProfileWidget extends MithrilComponent<ClusterProfileWidgetA
     }
 
     actionButtons.push(
-      <Buttons.Secondary onclick={(e: MouseEvent) => {
+      <Buttons.Primary onclick={(e: MouseEvent) => {
         vnode.attrs.elasticAgentOperations.onAdd(new ElasticAgentProfile("", vnode.attrs.clusterProfile.pluginId(), vnode.attrs.clusterProfile.id(), true, new Configurations([])), e);
       }}
-                         data-test-id={"new-elastic-agent-profile-button"}
-                         disabled={!pluginInfo}
-                         title={disabledReason}
-                         icon={ButtonIcon.ADD}>
-        Elastic Agent Profile
-      </Buttons.Secondary>);
+                       data-test-id={"new-elastic-agent-profile-button"}
+                       disabled={!pluginInfo}
+                       title={disabledReason}
+                       icon={ButtonIcon.ADD}>
+        Create Elastic Agent Profile
+      </Buttons.Primary>);
 
     actionButtons.push(<div class={styles.clusterProfileCrudActions}>
       <IconGroup>

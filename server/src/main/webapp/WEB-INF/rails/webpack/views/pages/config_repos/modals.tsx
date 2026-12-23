@@ -465,7 +465,7 @@ export class NewConfigRepoModal extends ConfigRepoModal {
   }
 
   title(): string {
-    return `Create new configuration repository`;
+    return `Create config repository`;
   }
 
   getRepo() {
@@ -506,7 +506,7 @@ export class EditConfigRepoModal extends ConfigRepoModal {
         (successResponse) => {
           this.repoWithEtag(successResponse.body);
           this.initProperties(this.getRepo());
-        }, this.onRepoGetFailure));
+        }, (errorResponse) => this.onRepoGetFailure(errorResponse)));
   }
 
   title(): string {

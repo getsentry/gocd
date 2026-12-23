@@ -103,8 +103,8 @@ RUN ./gradlew --no-daemon :installers:serverGenericZip \
     && mv "${src}/logs" /go-server/logs \
     && mv "${src}/run" /go-server/run \
     && mv "${src}/wrapper-config" /go-server/wrapper-config \
-    && mv "${src}/wrapper/wrapper-linux-${wrapperarch}"* /go-server/wrapper/ \
-    && mv "${src}/wrapper/libwrapper-linux-${wrapperarch}"* /go-server/wrapper/ \
+    && mv "${src}/wrapper/wrapper-linux-${wrapperarch}" /go-server/wrapper/ \
+    && mv "${src}/wrapper/libwrapper-linux-${wrapperarch}.so" /go-server/wrapper/ \
     && mv "${src}/wrapper/wrapper.jar" /go-server/wrapper/ \
     && chown -R 1000:0 /go-server && chmod -R g=u /go-server \
     && cd / && rm -rf /src /tmp/unzip /root/.gradle

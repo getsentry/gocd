@@ -288,7 +288,7 @@ public class MaterialUpdateServiceTest {
 
         @Test
         void shouldReturn401WhenUserIsNotAnAdmin_WhenInvokingPostCommitHookMaterialUpdate() {
-            when(goConfigService.isUserAdmin(username)).thenReturn(false);
+            when(goConfigService.hasAdminPermission(username)).thenReturn(false);
             service.notifyMaterialsForUpdate(username, Map.of(), result);
 
             HttpLocalizedOperationResult forbiddenResult = new HttpLocalizedOperationResult();
@@ -296,12 +296,12 @@ public class MaterialUpdateServiceTest {
 
             assertThat(result).isEqualTo(forbiddenResult);
 
-            verify(goConfigService).isUserAdmin(username);
+            verify(goConfigService).hasAdminPermission(username);
         }
 
         @Test
         void shouldReturn400WhenTypeIsMissing_WhenInvokingPostCommitHookMaterialUpdate() {
-            when(goConfigService.isUserAdmin(username)).thenReturn(true);
+            when(goConfigService.hasAdminPermission(username)).thenReturn(true);
             service.notifyMaterialsForUpdate(username, Map.of(), result);
 
             HttpLocalizedOperationResult badRequestResult = new HttpLocalizedOperationResult();
@@ -309,15 +309,15 @@ public class MaterialUpdateServiceTest {
 
             assertThat(result).isEqualTo(badRequestResult);
 
-            verify(goConfigService).isUserAdmin(username);
+            verify(goConfigService).hasAdminPermission(username);
         }
 
         @Test
         void shouldReturn400WhenTypeIsInvalid_WhenInvokingPostCommitHookMaterialUpdate() {
-            when(goConfigService.isUserAdmin(username)).thenReturn(true);
+            when(goConfigService.hasAdminPermission(username)).thenReturn(true);
             when(postCommitHookMaterialType.toType("some_invalid_type")).thenReturn(invalidMaterialType);
             Map<String, String> params = new HashMap<>();
-            params.put(MaterialUpdateService.TYPE, "some_invalid_type");
+            params.put(MaterialUpdateService.POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE, "some_invalid_type");
             service.notifyMaterialsForUpdate(username, params, result);
 
             HttpLocalizedOperationResult badRequestResult = new HttpLocalizedOperationResult();
@@ -325,12 +325,12 @@ public class MaterialUpdateServiceTest {
 
             assertThat(result).isEqualTo(badRequestResult);
 
-            verify(goConfigService).isUserAdmin(username);
+            verify(goConfigService).hasAdminPermission(username);
         }
 
         @Test
         void shouldReturn404WhenThereAreNoMaterialsToSchedule_WhenInvokingPostCommitHookMaterialUpdate() {
-            when(goConfigService.isUserAdmin(username)).thenReturn(true);
+            when(goConfigService.hasAdminPermission(username)).thenReturn(true);
 
             PostCommitHookMaterialType materialType = mock(PostCommitHookMaterialType.class);
             when(postCommitHookMaterialType.toType("type")).thenReturn(materialType);
@@ -345,7 +345,7 @@ public class MaterialUpdateServiceTest {
             when(hookImplementer.prune(anySet(), anyMap())).thenReturn(new HashSet<>());
 
             Map<String, String> params = new HashMap<>();
-            params.put(MaterialUpdateService.TYPE, "type");
+            params.put(MaterialUpdateService.POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE, "type");
 
             service.notifyMaterialsForUpdate(username, params, result);
 
@@ -360,8 +360,8 @@ public class MaterialUpdateServiceTest {
         @Test
         void shouldReturnImplementerOfSvnPostCommitHookAndPerformMaterialUpdate_WhenInvokingPostCommitHookMaterialUpdate() {
             Map<String, String> params = new HashMap<>();
-            params.put(MaterialUpdateService.TYPE, "svn");
-            when(goConfigService.isUserAdmin(username)).thenReturn(true);
+            params.put(MaterialUpdateService.POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE, "svn");
+            when(goConfigService.hasAdminPermission(username)).thenReturn(true);
             final CruiseConfig cruiseConfig = new BasicCruiseConfig(PipelineConfigMother.createGroup("groupName", "pipeline1", "pipeline2"));
             when(goConfigService.currentCruiseConfig()).thenReturn(cruiseConfig);
             when(postCommitHookMaterialType.toType("svn")).thenReturn(validMaterialType);
@@ -384,14 +384,14 @@ public class MaterialUpdateServiceTest {
         @Test
         void shouldResolveSecretParamsOnlyForSvnMaterials() {
             Map<String, String> params = new HashMap<>();
-            params.put(MaterialUpdateService.TYPE, "svn");
+            params.put(MaterialUpdateService.POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE, "svn");
             final PostCommitHookImplementer svnPostCommitHookImplementer = mock(PostCommitHookImplementer.class);
             final SvnMaterial svnMaterial = new SvnMaterial("http://url.com", "bob", "{{SECRET:[config_id][username]}}", false);
             GitMaterial gitMaterial = new GitMaterial("http://example.com");
             Set<Material> allUniquePostCommitSchedulableMaterials = Stream.of(svnMaterial, gitMaterial).collect(toSet());
 
             when(goConfigService.currentCruiseConfig()).thenReturn(mock(CruiseConfig.class));
-            when(goConfigService.isUserAdmin(username)).thenReturn(true);
+            when(goConfigService.hasAdminPermission(username)).thenReturn(true);
             when(postCommitHookMaterialType.toType("svn")).thenReturn(validMaterialType);
             when(validMaterialType.getImplementer()).thenReturn(svnPostCommitHookImplementer);
             when(materialConfigConverter.toMaterials(anySet())).thenReturn(allUniquePostCommitSchedulableMaterials);

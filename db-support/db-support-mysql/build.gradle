@@ -21,9 +21,6 @@ dependencies {
   }
   implementation project(':db-support:db-support-base')
   implementation rootProject.deps.ztExec
-  implementation(rootProject.deps.apacheAnt) {
-    exclude(module: 'ant-launcher')
-  }
 
   annotationProcessor rootProject.deps.lombok
   compileOnly rootProject.deps.lombok
@@ -37,5 +34,3 @@ dependencies {
   testImplementation rootProject.deps.testcontainersJunit
   testImplementation rootProject.deps.testcontainersMysql
 }
-
-test.dependsOn ':docker:configureDockerRegistryMirror'
