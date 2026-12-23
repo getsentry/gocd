@@ -46,13 +46,16 @@ class GoVersions implements Serializable {
       .collect { v -> v.majorVersion }
   }
 
+  // The Dockerfile build has no .git, so it passes both revisions in.
   private static String determineGitRevision() {
+    if (System.getenv('GOCD_GIT_REVISION')) return System.getenv('GOCD_GIT_REVISION')
     def process = "git rev-list HEAD --max-count=1".execute(null, null)
     process.waitFor()
     return process.text.stripIndent().trim()
   }
 
   private static String determineReleaseRevision() {
+    if (System.getenv('GOCD_DIST_VERSION')) return System.getenv('GOCD_DIST_VERSION')
     def process = "git rev-list HEAD --count".execute(null, null)
     process.waitFor()
     return process.text.stripIndent().trim()

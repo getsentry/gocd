@@ -146,21 +146,14 @@ abstract class BuildDockerImageTask extends DefaultTask {
     writeTemplateToFile("Dockerfile.${imageType.get().name()}.ftl", "Dockerfile")
 
     if (!skipBuild) {
-      logger.lifecycle("Building ${distro} image for ${distro.supportedArchitectures}. (Current build architecture is ${Architecture.current()}).")
+      logger.lifecycle("Building ${distro} image for ${Architecture.current()}.")
 
-      // build image
-      imageOciTarFile.parentFile.mkdirs()
+      // Build only the native image and load it as gocd-server:latest (imageNameWithTag) for the
+      // Cloud Build steps that follow. Upstream also builds every platform into an OCI tarball,
+      // which nothing here uses and which builds the non-native platforms under QEMU.
+      // We skip verification for faster builds and verify our custom images by hand.
       executeInGitRepo("docker", "buildx", "build",
         "--pull",
-        "--platform", supportedPlatforms.join(","),
-        "--output", "type=oci,dest=${imageOciTarFile}",
-        "--progress=plain",
-        ".",
-        "--tag", imageNameWithTag
-      )
-
-      // The deployment image layer consumes this tag from the local Docker daemon.
-      executeInGitRepo("docker", "buildx", "build",
         "--quiet",
         "--load",
         "--platform", "linux/${Architecture.current().dockerAlias}",

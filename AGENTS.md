@@ -5,9 +5,10 @@ supply the GoCD server image that
 [`getsentry/devinfra-deployment-service`](https://github.com/getsentry/devinfra-deployment-service)
 builds and runs as Sentry's deploy service (prod: `deploy.getsentry.net`).
 
-- Default branch: `prod`. Whatever is on `prod` is what the next server image build ships.
+- Default branch: `prod`. The server image builds the commit pinned in devinfra-deployment-service's
+  `gocd_server/gocd-fork-commit`, not the tip of `prod`.
 - Upstream baseline: release `26.1.0`, commit `55b7b460510bb739c1ae6d226ff7fb650596dca2`.
-  Fork upgrades retain upstream history with a merge; compare fork patches against that tag.
+  Fork upgrades keep upstream history with a merge; compare fork patches against that tag.
   GoCD version is defined by `GO_VERSION_SEGMENTS` in `build.gradle`.
 - No CI runs here (`.github/` was removed). The build that matters runs in
   devinfra-deployment-service's Cloud Build; see
@@ -17,22 +18,17 @@ builds and runs as Sentry's deploy service (prod: `deploy.getsentry.net`).
 
 ## Local setup
 
-Toolchains are declared in `mise.toml` (JDK 25, Node 24). Java 21 is the runtime minimum. On macOS:
+`mise.toml` pins JDK 25, Node 24, Yarn and Ant, and `mise.lock` pins their checksums. The
+`Dockerfile` installs the same versions from the same files. Java 21 is the runtime minimum.
 
 ```sh
-brew install node@24 openjdk@25 docker-buildx
+mise trust && mise install
+brew install docker-buildx
 ```
 
-Gradle will not download a JDK (`org.gradle.java.installations.auto-download=false` in
-`gradle.properties`). Put JDK 25, Node 24 and Yarn 4.17.0 first on `PATH`. The builder
-uses Yarn's standalone executable; Corepack is not required. To install the same Yarn locally:
-
-```sh
-mkdir -p /tmp/gocd-build-tools
-curl -fsSL https://repo.yarnpkg.com/4.17.0/packages/yarnpkg-cli/bin/yarn.js -o /tmp/gocd-build-tools/yarn
-echo 'ea2af31ee4a6535e8559e3e1a6e34cb716112c9bed86edea71c3a5b36d472265  /tmp/gocd-build-tools/yarn' | shasum -a 256 -c -
-chmod +x /tmp/gocd-build-tools/yarn
-```
+After you change `mise.toml`, run `mise lock --platform linux-x64,linux-arm64,macos-arm64`. Gradle
+will not download a JDK (`org.gradle.java.installations.auto-download=false` in
+`gradle.properties`), so run it through mise.
 
 Docker must be able to find the Homebrew buildx plugin. In `~/.docker/config.json`:
 
@@ -47,29 +43,44 @@ Docker must be able to find the Homebrew buildx plugin. In `~/.docker/config.jso
 Fastest loop for frontend (TypeScript/MSX) compile errors:
 
 ```sh
-cd server/src/main/webapp/WEB-INF/rails && yarn run webpack-watch
+cd server/src/main/webapp/WEB-INF/rails && mise exec -- yarn run webpack-watch
 ```
 
-Build the server Docker image the same way Cloud Build does:
+Build the server Docker image the same way Cloud Build does. Needs only Docker:
 
 ```sh
-JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home \
-PATH=/tmp/gocd-build-tools:/opt/homebrew/opt/openjdk@25/bin:/opt/homebrew/opt/node@24/bin:$PATH \
-  ./gradlew -PdockerBuildLocalZip :docker:gocd-server:debian-13:docker
+docker build -t gocd-server:latest --build-arg GOCD_GIT_REVISION=$(git rev-parse HEAD) .
 ```
 
-- Template: `buildSrc/src/main/resources/gocd-docker-server/Dockerfile.server.ftl`
-- Rendered Dockerfile: `docker/gocd-server/target/debian-13/docker-gocd-server/Dockerfile`
+- `Dockerfile` builds the server zip with Gradle in a builder stage and copies it onto Debian 13.
+  Its layers cache well: unchanged source skips Gradle, and changed source still reuses the
+  toolchain, Yarn cache, and bundled-gem layers. `.dockerignore` keeps the context to tracked
+  files (no `.git`), so `GoVersions.groovy` reads the revision from `GOCD_GIT_REVISION` and
+  `GOCD_DIST_VERSION` instead of git.
+- Its base image comes from [`getsentry/image-mirror`](https://github.com/getsentry/image-mirror).
+  Add a base image there before using it here.
 - Result: local image `gocd-server:latest`, built for the host architecture (arm64 on Apple
-  Silicon; Cloud Build produces amd64). Automated image verification is disabled in
-  `BuildDockerImageTask.groovy`, so check the image by hand.
+  Silicon; Cloud Build produces amd64). Nothing verifies the image automatically, so check it by
+  hand.
+
+The Gradle path still works too:
+
+```sh
+mise exec -- ./gradlew -PdockerBuildLocalZip :docker:gocd-server:debian-13:docker
+```
+
+- Template: `buildSrc/src/main/resources/gocd-docker-server/Dockerfile.server.ftl`. The runtime
+  stage of `Dockerfile` copies it for Debian 13, so change both together.
+- Rendered Dockerfile: `docker/gocd-server/target/debian-13/docker-gocd-server/Dockerfile`
+- It builds only the host architecture. Automated image verification is disabled in
+  `BuildDockerImageTask.groovy`.
 
 Tests are ordinary Gradle (JUnit) and Karma suites. Run the narrowest one that covers the change,
 for example:
 
 ```sh
-./gradlew :domain:test --tests 'com.thoughtworks.go.domain.materials.git.GitCommandTest'
-cd server/src/main/webapp/WEB-INF/rails && yarn run jasmine-ci
+mise exec -- ./gradlew :domain:test --tests 'com.thoughtworks.go.domain.materials.git.GitCommandTest'
+cd server/src/main/webapp/WEB-INF/rails && mise exec -- yarn run jasmine-ci
 ```
 
 ## What this fork changes
@@ -82,6 +93,12 @@ Deploy safety:
 
 - Git materials retry clone, fetch, and unshallow up to 3 times, 5 s apart:
   `SCMCommand.runWithRetries`, `SCMCommand.runCascadeWithRetries`, `GitCommand.MAX_RETRIES`.
+- When a shallow clone is missing the oldest revision of a build's change range, the first retry
+  fetches 100 more commits with `git fetch --deepen=100` instead of `--depth=100`. Clone depth
+  counts from the branch tip, so commits pushed after the revision being built leave the oldest
+  one out; `--depth=100` resets the clone to 100 commits from the tip (shallower than the clone
+  for ranges over ~100), so it always fell through to fetching the full history:
+  `GitCommand.deepen`, `GitMaterial.unshallowIfNeeded`.
 - The dashboard has no one-click "Trigger" button. "Trigger with Options" refuses to run until a
   material revision is selected, because otherwise GoCD re-runs the previous run's materials instead
   of the latest: `webpack/views/dashboard/pipeline_operations_widget.js.msx`,
@@ -117,17 +134,24 @@ Build:
 
 - The server image is Debian 13 and is tagged `gocd-server:latest` (`settings-docker.gradle`,
   `BuildDockerImageTask.getImageNameWithTag`). Upstream builds Wolfi and tags `v<version>`.
-- The built image is loaded into the local Docker daemon and kept, not verified and deleted.
-- Tanuki 3.6.5 now downloads from its upstream source with a verified SHA-256
-  (`installers/tanuki.gradle`). The old GCS mirror contains 3.5.60, not the upgraded wrapper.
+- The built image is loaded into the local Docker daemon and kept, not verified and deleted. The
+  Gradle task builds only the native platform; upstream also builds every platform into an
+  unused OCI tarball, under QEMU for the non-native ones.
+- `Dockerfile` builds the image without the Gradle Docker task, so Cloud Build can cache its
+  layers (see [Building the server image](#building-the-server-image)). `GoVersions.groovy` reads
+  the revision from `GOCD_GIT_REVISION` and `GOCD_DIST_VERSION` for it.
+- `mise.toml` pins exact versions, `mise.lock` pins their checksums, and Yarn comes from mise
+  instead of Corepack.
+- Tanuki 3.6.5 downloads from its upstream source with a verified SHA-256
+  (`installers/tanuki.gradle`). The old GCS mirror has only 3.5.60.
 
 ## Contracts devinfra-deployment-service relies on
 
 Breaking any of these breaks GoCD's own deploy. Change both repos together.
 
-- **Build entry point.** `cloudbuild.yaml` runs
-  `./gradlew -PdockerBuildLocalZip :docker:gocd-server:debian-13:docker` and then builds
-  `FROM gocd-server:latest`.
+- **Build entry point.** `cloudbuild.yaml` runs `docker buildx build` on this repo's `Dockerfile`
+  with `GOCD_GIT_REVISION`, `GOCD_DIST_VERSION`, and `APT_REFRESH` build args, loads the result
+  as `gocd-server:latest`, and then builds `FROM gocd-server:latest`.
 - **Debian base.** The devinfra image layer uses `apt-get`, `lsb_release`, the PGDG apt repo, and
   the `go` user (UID 1000).
 - **Server entrypoint** (`buildSrc/src/main/resources/gocd-docker-server/docker-entrypoint.sh`).
@@ -140,7 +164,7 @@ Breaking any of these breaks GoCD's own deploy. Change both repos together.
      `/go-server/wrapper-config/wrapper-properties.conf`. devinfra's copy of that file uses indices
      200 and up.
 - **Config XML schema.** devinfra's `gocd_autoconfig.py` hardcodes `schemaVersion="139"`, which must
-  equal `GoConstants.CONFIG_SCHEMA_VERSION`. It also writes `authConfigs`, `roles`,
+  equal the `schemaVersion` in `cruise-config.xsd`. It also writes `authConfigs`, `roles`,
   `elastic/agentProfiles`, `elastic/clusterProfiles`, `config-repos` (with `rules`), `backup`,
   `secretConfigs`, and per-group `pipelines/authorization`. An upstream merge that adds a config
   migration or changes those elements needs a matching devinfra change.
@@ -168,11 +192,15 @@ at `../devinfra-deployment-service`. Snapshot as of its commit `0faabc727d` (202
 - Cloud Build trigger `build-gocd-server` (`terraform/module/cd-project/cloud-build/build/main.tf`)
   fires on pushes to devinfra-deployment-service, not to this repo. Each GCP project watches one
   branch: `prod` for prod, `staging` for prod-staging, and a personal branch for dev projects.
-- `cloudbuild.yaml` shallow-clones this repo's `prod` branch and builds it inside
-  `gocd_server_src_builder/Dockerfile` (JDK 25, Node 24, Yarn). It then layers
-  `gocd_server/Dockerfile` on top and pushes
-  `us-west1-docker.pkg.dev/<project>/gocd/server:<devinfra SHA>`. The image tag records the
-  devinfra commit; the gocd commit is recorded only in the `gocd.git.sha` image label.
+- `cloudbuild.yaml` shallow-fetches the commit in `gocd_server/gocd-fork-commit`
+  (`gocd_server/cloudbuild-clone-gocd.sh`) and builds this repo's `Dockerfile` with a registry
+  layer cache (`us-west1-docker.pkg.dev/<project>/gocd/server-build-cache`). Most pushes to
+  devinfra-deployment-service leave that commit unchanged, so they reuse every layer and skip the
+  Gradle build. `APT_REFRESH` is the ISO week, so the Debian layer re-runs `apt-get upgrade` at
+  least weekly. It then layers `gocd_server/Dockerfile` on top and pushes
+  `us-west1-docker.pkg.dev/<project>/gocd/server:<tag>`. The tag that deploys use is the tree hash
+  of devinfra's `gocd_server/` (`git rev-parse HEAD:gocd_server`), which includes
+  `gocd-fork-commit`; the gocd commit is also in the `gocd.git.sha` image label.
 - `gocd_server/Dockerfile` adds:
   - `postgresql-client-16`, because GoCD's backup runs `pg_dump` against AlloyDB (PostgreSQL 16).
   - `python3` for the config and sync scripts, `cron`, `gosu`, and `jsonnet` 0.20.0 plus `jb`
@@ -277,12 +305,13 @@ contains:
 - Prod-staging GoCD runs `deploy-gocd-production`, which tracks `prod`
   (`gocd/staging/pipelines/deploy-prod.yaml`).
 - Stages: `checks` (GitHub check runs, plus the Cloud Build agent and server builds for that SHA) →
-  `terraform-plan` → manual approval → `terraform-apply`, wrapped in a Datadog downtime. Image tags
-  are the devinfra SHA.
+  `terraform-plan` → manual approval → `terraform-apply`, wrapped in a Datadog downtime. Image
+  tags are tree hashes of devinfra's `gocd_agent/` and `gocd_server/`.
 
-To ship a change from this fork: merge it to `prod` here. Then land a devinfra-deployment-service
-commit on `staging` so Cloud Build rebuilds the server image, and run `deploy-gocd-staging`. Repeat
-on devinfra's `prod` branch and run `deploy-gocd-production`.
+To ship a change from this fork: merge it to `prod` here. Then bump `gocd_server/gocd-fork-commit`
+in devinfra-deployment-service to the new commit, push it to `staging` so prod-staging builds the
+server image, and run `deploy-gocd-staging`. Repeat on devinfra's `prod` branch and run
+`deploy-gocd-production`. Each project builds its own image, from the same pinned commit.
 
 ## GoCD plugins in use
 
@@ -312,5 +341,5 @@ These plugins are bundled into the server zip by this repo (`tw-go-plugins/build
 ## Upgrade evidence
 
 See [GoCD 26.1 upgrade review](docs/gocd-upgrade-26.1.md) for release/API review, fork patch
-disposition, plugin inventory, validation results, and staging gates. The repeatable operational
-playbook lives in `../devinfra-deployment-service/AGENTS.md`.
+disposition, plugin inventory, validation results, and staging gates. The upgrade steps and
+smoke test live in `../devinfra-deployment-service/gocd_server/README.md`.
