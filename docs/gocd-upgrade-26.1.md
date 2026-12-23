@@ -152,7 +152,7 @@ job elastic-profile references and YAML encrypted variables because a fresh
 server lacks environment profiles and production cipher keys; original files are
 unchanged. These tests do not execute those deployment pipelines.
 
-Deployment-service's `tests/gocd/upgrade_smoke.py` codifies these checks. It reads
+Deployment-service's `src/getsentry_deployment_service/gocd_upgrade_smoke.py` codifies these checks. It reads
 external plugin pins from the Helm template, uses fresh storage and a loopback-only
 port, registers the custom Java 21 agent, clones a disposable Git material, runs
 a script-executor task, checks its uploaded console artifact, enables disposable
