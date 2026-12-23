@@ -15,6 +15,9 @@
 #
 
 if ENV["RAILS_GROUPS"] =~ /assets/
+  # js-routes 1.4 calls Dir.exists?, which Ruby 3.2 removed. GoCD 26.2 drops the gem.
+  Dir.singleton_class.alias_method(:exists?, :exist?)
+
   JsRoutes.setup do |config|
     config.prefix = com.thoughtworks.go.util.SystemEnvironment::WEBAPP_CONTEXT_PATH
     config.camel_case = true

@@ -51,8 +51,8 @@ store migration is needed for the generated deployment configuration.
 | DOM handler accepts functions only | Retained; no compilation of string event handlers. |
 | Sentry logback reporting | Moved existing dependency into upstream's consolidated `build.gradle`; retained jar verification and logback configuration. |
 | Debian image loaded as `gocd-server:latest` | Retained using upstream's new Gradle property types; native image is loaded for the deployment layer. |
-| Former Bouncy Castle/jruby-rack pins | Superseded by upstream 1.84 / 1.3.0.11. |
-| Rack gem | Minimum 2.2.24, locked to 2.2.24; downloaded gem SHA-256 checked against lockfile. |
+| Former Bouncy Castle/jruby-rack pins | Superseded by upstream Bouncy Castle 1.84 and jruby-rack 1.3.1. |
+| Rack gem pin | Dropped. JRuby 10 and jruby-rack 1.3.1 allow Rack 3.2, which `Gemfile.lock` pins with its SHA-256. |
 | svgo resolution | Obsolete: upstream webpack 5 dependency graph no longer contains svgo. |
 | Tanuki mirror | Upstream 3.6.5-st replaces 3.5.60-st; new mirror URL returns 404, so use upstream's checksum-verified download. |
 | Reverted GoConfigService XXE patch | No manual reapplication of the reverted patch. Adopt upstream code and configuration tests. |
@@ -192,16 +192,11 @@ See the [AngularJS support policy](https://github.com/angular/angular.js/securit
 and [ordered-map advisory](https://github.com/advisories/GHSA-5p4m-2wfm-xmqj).
 
 
-GitHub dependency review also flags Nokogiri 1.18.10 for
-[GHSA-c4rq-3m3g-8wgx](https://github.com/advisories/GHSA-c4rq-3m3g-8wgx).
-The first fixed release, 1.19.3, requires Ruby 3.2+ and Nokogiri 1.19 drops JRuby 9.4
-support. GoCD 26.1 embeds JRuby 9.4.15.0 / Ruby 3.1.7 and its Gemfile requires Ruby
-`~> 3.1.0`; there is no patched 1.18.x backport. Retain the supported runtime for
-this upgrade and leave the dependency-review failure visible. A separate Ruby/JRuby
-upgrade is needed to resolve it. No direct CSS-selector API calls were found in
-GoCD's Rails sources, but this does not clear the dependency finding. See
-[Nokogiri's runtime change](https://github.com/sparklemotion/nokogiri/releases/tag/v1.19.0)
-and [the patched Java gem's Ruby requirement](https://rubygems.org/gems/nokogiri/versions/1.19.3-java).
+Upstream 26.1 embeds JRuby 9.4 (Ruby 3.1), and the fixed releases of Rails, Nokogiri, Loofah and
+rails-html-sanitizer need Ruby 3.2 or newer. The fork therefore takes JRuby 10.0.8.1 (Ruby 3.4),
+jruby-rack 1.3.1 and Rack 3.2 from [upstream's JRuby 10 change](https://github.com/gocd/gocd/pull/14536),
+which is not in an upstream release yet. It also moves Rails from 7.2 to 8.0.5.2, because Rails 7.2
+has no release with the fixes. Upstream stays on Rails 7.2, so check this again at the next merge.
 
 The `Dockerfile` installs the JDK, JRE, Node and Yarn with mise. Yarn's SHA-256 is the one declared
 in upstream's `package.json`, so Corepack is not needed.

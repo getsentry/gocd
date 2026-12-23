@@ -27,7 +27,7 @@ Bundler.require(*Rails.groups(assets: %w[development test]))
 
 module Go
   class Application < Rails::Application
-    config.load_defaults 7.2
+    config.load_defaults 8.0
 
     # Load extensions which cannot be auto-loaded
     require_relative '../lib/extensions/case_insensitive_string'

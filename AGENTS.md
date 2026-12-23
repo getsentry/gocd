@@ -110,8 +110,7 @@ Security:
   outside the target directory.
 - `webpack/helpers/dom.ts` accepts only function event handlers; string handlers are no longer
   compiled with `new Function`.
-- Rack has a 2.2.24 minimum in the Rails `Gemfile`, with a verified gem checksum in `Gemfile.lock`.
-  Java dependencies now live in `build.gradle`; upstream supersedes the former Bouncy Castle
+- Java dependencies now live in `build.gradle`; upstream supersedes the former Bouncy Castle
   and jruby-rack pins. Upstream webpack 5 removes the old svgo dependency and its resolution.
   The fork retains the 4096 MB webpack heap in `rails/package.json`.
 - The plugin configuration UI uses the locally vendored AngularJS core from
@@ -123,10 +122,11 @@ Security:
   CVE-2023-26117's `$resource` path is not present in GoCD's AngularJS integration.
 - Rails' `yarn.lock` resolves js-yaml 4.x to 4.3.2 and 3.x to 3.15.2, the patched releases for the
   merge-source CPU and ordered-map CPU advisories. These remain transitive build dependencies.
-- Nokogiri 1.18.10 remains blocked by GHSA-c4rq-3m3g-8wgx. The first fixed version,
-  1.19.3, requires Ruby 3.2+ and drops JRuby 9.4 support; GoCD 26.1 pins Ruby 3.1 /
-  JRuby 9.4.15.0. Do not force an incompatible lockfile update or suppress the CI finding.
-  Remediation needs a separate supported-runtime upgrade.
+- JRuby 10.0.8.1 (Ruby 3.4), jruby-rack 1.3.1, Rails 8.0 and Rack 3.2, ahead of upstream 26.1's
+  JRuby 9.4 and Rails 7.2. The fixed Rails, Nokogiri, Loofah and rails-html-sanitizer releases need
+  Ruby 3.2+. The JRuby part is upstream's gocd/gocd#14536; Rails 8.0 is ours, because Rails 7.2 has
+  no fixed release. `config/initializers/jsroutes.rb` restores `Dir.exists?` for js-routes at asset
+  build time. Upstream 26.2 removes js-routes, so drop that then.
 - An XXE fix in `GoConfigService` was merged (#18) and then reverted (#28). The revert gives no
   reason, so find out why before re-applying it.
 
