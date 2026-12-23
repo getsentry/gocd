@@ -16,12 +16,11 @@
 
 /* global process */
 
-import fs from "fs";
 import fsExtra from "fs-extra";
 import licenseChecker from "license-checker";
 import _ from "lodash";
-import path from "path";
-import s from "underscore.string";
+import fs from "node:fs";
+import path from "node:path";
 import upath from "upath";
 import webpack from "webpack";
 
@@ -39,38 +38,25 @@ export class LicensePlugins {
   private perform(compiler: webpack.Compiler) {
     return (err: Error, licenseData: licenseChecker.ModuleInfos) => {
       if (err) {
-        console.error("Found error"); // tslint:disable-line:no-console
-        console.error(err); // tslint:disable-line:no-console
+        console.error("Found error"); // eslint-disable-line no-console
+        console.error(err); // eslint-disable-line no-console
         process.exit(1);
       }
 
       const filenames: string[] = [];
       compiler.hooks.emit.tapAsync("LicensePlugin", (compilation, callback) => {
         compilation.chunks.forEach((chunk) => {
-          chunk.modulesIterable.forEach((chunkModule: any) => {
-            filenames.push(chunkModule.resource || (chunkModule.rootModule && chunkModule.rootModule.resource));
-            if (Array.isArray(chunkModule.fileDependencies)) {
-              chunkModule.fileDependencies.forEach((e: string) => {
-                filenames.push(e);
-              });
+          chunk.getModules().forEach((chunkModule: any) => {
+            const resourceName = chunkModule.resource || (chunkModule.rootModule && chunkModule.rootModule.resource);
+            if (resourceName?.includes("node_modules")) { // runtime/generated modules have no resource
+              filenames.push(resourceName);
             }
           });
         });
-        compilation.modules
-          .filter((module) => module.resource && /\.(scss|sass)$/.test(module.resource))
-          .forEach((module) => {
-            filenames.push(module.resource);
-            if (module.buildInfo.fileDependencies) {
-              module.buildInfo.fileDependencies.forEach((e: string) => {
-                filenames.push(e);
-              });
-            }
-          });
         callback();
 
         const licenseReport = _.chain(filenames)
                                .uniq()
-                               .filter((fileName) => s.include(fileName, "node_modules"))
                                .map((fileName) => {
                                  const file = upath.normalize(fileName)
                                                    .replace(upath.join(process.cwd(),
@@ -114,7 +100,7 @@ export class LicensePlugins {
                                      ]
                                    };
                                  } else {
-                                   console.error(`Unable to find license data for ${moduleName}`); // tslint:disable-line:no-console
+                                   console.error(`Unable to find license data for ${moduleName}`); // eslint-disable-line no-console
                                    process.exit(1);
                                  }
                                  return accumulator;

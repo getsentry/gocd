@@ -24,7 +24,6 @@ import com.thoughtworks.go.server.persistence.MaterialRepository;
 import com.thoughtworks.go.server.transaction.TransactionTemplate;
 import com.thoughtworks.go.util.GoConfigFileHelper;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,20 +48,8 @@ public class AgentAssignmentTest {
     @Autowired private MaterialRepository materialRepository;
     @Autowired private TransactionTemplate transactionTemplate;
 
-    private PipelineWithTwoStages fixture;
-    private GoConfigFileHelper configHelper;
-
-    @BeforeEach
-    public void setUp(@TempDir Path tempDir) throws Exception {
-        configHelper = new GoConfigFileHelper();
-        fixture = new PipelineWithTwoStages(materialRepository, transactionTemplate, tempDir);
-        fixture.usingConfigHelper(configHelper).usingDbHelper(dbHelper).onSetUp();
-        agentAssignment.clear();
-    }
-
     @AfterEach
-    public void tearDown() throws Exception {
-        fixture.onTearDown();
+    public void tearDown() {
         agentAssignment.clear();
     }
 
@@ -72,22 +59,38 @@ public class AgentAssignmentTest {
         agentAssignment.jobStatusChanged(assigned);
 
         assertThat(agentAssignment.latestActiveJobOnAgent("uuid")).isEqualTo(assigned);
+        assertThat(agentAssignment.size()).isEqualTo(1);
     }
 
     @Test
     public void shouldIgnoreScheduledJob() {
         JobInstance scheduled = JobInstanceMother.scheduled("dev");
         agentAssignment.jobStatusChanged(scheduled);
-
-        assertThat(agentAssignment.latestActiveJobOnAgent("uuid")).isNull();
+        assertThat(agentAssignment.size()).isZero();
     }
 
     @Test
-    public void shouldGetLatestActiveJobOnAgentFromDatabase() {
-        Pipeline pipeline = fixture.createPipelineWithFirstStageAssigned("uuid");
-        JobInstance expected = pipeline.getFirstStage().getJobInstances().first();
+    public void shouldGetLatestActiveJobOnAgentFromDatabase(@TempDir Path tempDir) throws Exception {
+        PipelineWithTwoStages pipelineFixture = new PipelineWithTwoStages(materialRepository, transactionTemplate, tempDir);
 
-        assertThat(agentAssignment.latestActiveJobOnAgent("uuid").getId()).isEqualTo(expected.getId());
+        try {
+            pipelineFixture.usingConfigHelper(new GoConfigFileHelper()).usingDbHelper(dbHelper).onSetUp();
+
+            Pipeline pipeline = pipelineFixture.createPipelineWithFirstStageAssigned("uuid");
+            JobInstance expected = pipeline.getFirstStage().getJobInstances().getFirst();
+
+            assertThat(agentAssignment.latestActiveJobOnAgent("uuid").getId()).isEqualTo(expected.getId());
+            assertThat(agentAssignment.size()).isEqualTo(1);
+        } finally {
+            pipelineFixture.onTearDown();
+        }
+    }
+
+    @Test
+    public void shouldIgnoreJobNotAssignedToAgent() {
+        JobInstance created = new JobInstance();
+        agentAssignment.jobStatusChanged(created);
+        assertThat(agentAssignment.size()).isZero();
     }
 
     @Test
@@ -97,14 +100,19 @@ public class AgentAssignmentTest {
         agentAssignment.jobStatusChanged(completed);
 
         assertThat(agentAssignment.latestActiveJobOnAgent("uuid")).isNull();
+        assertThat(agentAssignment.size()).isZero();
     }
 
     @Test
     public void shouldReturnNullAfterJobIsRescheduled() {
+        JobInstance assigned = JobInstanceMother.assignedWithAgentId("dev", "uuid");
+        agentAssignment.jobStatusChanged(assigned);
+
         JobInstance rescheduled = JobInstanceMother.rescheduled("dev", "uuid");
         agentAssignment.jobStatusChanged(rescheduled);
 
         assertThat(agentAssignment.latestActiveJobOnAgent("uuid")).isNull();
+        assertThat(agentAssignment.size()).isZero();
     }
 }
 

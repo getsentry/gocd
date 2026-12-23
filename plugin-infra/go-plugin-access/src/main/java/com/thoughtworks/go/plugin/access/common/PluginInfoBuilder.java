@@ -20,6 +20,7 @@ import com.thoughtworks.go.plugin.api.config.Configuration;
 import com.thoughtworks.go.plugin.api.config.Property;
 import com.thoughtworks.go.plugin.domain.common.*;
 import com.thoughtworks.go.plugin.infra.plugininfo.GoPluginDescriptor;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,6 +42,7 @@ public interface PluginInfoBuilder<T extends PluginInfo> {
         return pluginConfigurations;
     }
 
+    @Nullable
     default PluggableInstanceSettings getPluginSettingsAndView(GoPluginDescriptor descriptor, AbstractExtension extension) {
         PluggableInstanceSettings pluggableInstanceSettings = null;
         try {
@@ -51,8 +53,8 @@ public interface PluginInfoBuilder<T extends PluginInfo> {
             }
             pluggableInstanceSettings = new PluggableInstanceSettings(configurations(pluginSettingsConfiguration), new PluginView(pluginSettingsView));
         } catch (Exception e) {
-            LOGGER.warn("Failed to fetch Plugin Settings metadata for plugin {}. Maybe the plugin does not implement plugin settings and view?", descriptor.id());
-            LOGGER.debug(null, e);
+            // Already logged by PluginSettingsMetadataLoader
+            LOGGER.debug("Plugin {} does not provide plugin settings", descriptor.id(), e);
         }
         return pluggableInstanceSettings;
     }

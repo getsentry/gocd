@@ -17,27 +17,29 @@
 package com.thoughtworks.go.build
 
 enum OperatingSystem {
-  windows("zip", "windows"),
-  linux("tar.gz", "linux"),
-  alpine_linux("tar.gz", "alpine-linux"),
-  mac("tar.gz", "mac")
+  windows("zip", "windows", "windows"),
+  linux("tar.gz", "linux", "linux"),
+  linux_alpine("tar.gz", "alpine-linux", "alpine"),
+  mac("tar.gz", "mac", "macosx")
 
   final String extension
   final String adoptiumAlias
+  final String tanukiWrapperAlias
 
-  OperatingSystem(String extension, String adoptiumAlias) {
+  OperatingSystem(String extension, String adoptiumAlias, String tanukiWrapperAlias) {
     this.extension = extension
     this.adoptiumAlias = adoptiumAlias
+    this.tanukiWrapperAlias = tanukiWrapperAlias
   }
 }
 
 class OperatingSystemHelper {
-  private static final org.gradle.internal.os.OperatingSystem CURRENT_OS = org.gradle.internal.os.OperatingSystem.current()
+  static final org.gradle.internal.os.OperatingSystem CURRENT_OS = org.gradle.internal.os.OperatingSystem.current()
 
-  static Map<String, Object> normalizeEnvironmentPath(Map<String, Object> environment) {
+  static Map<String, ?> normalizeEnvironmentPath(Map<String, ?> environment) {
     if (CURRENT_OS.isWindows()) {
       // because windows PATH variable is case-insensitive, so we force it to be `PATH` instead of `Path` or whatever else
-      def pathVariableName = environment.keySet().find { eachKey -> eachKey.toUpperCase().equals("PATH")}
+      def pathVariableName = environment.keySet().find { eachKey -> (eachKey.toUpperCase() == "PATH") }
       if (pathVariableName != null) {
         environment['PATH'] = environment.remove(pathVariableName)
       }

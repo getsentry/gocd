@@ -13,58 +13,42 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package com.thoughtworks.go.build
 
-import org.gradle.api.DefaultTask
-import org.gradle.api.file.FileTree
-import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.TaskAction
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Zip
 
-class VerifyJarTask extends DefaultTask {
+import javax.inject.Inject
 
-  @Input
-  Zip jarTask
+/**
+ * Verifies the jars packaged within directories of an archive.
+ */
+abstract class VerifyJarTask extends AbstractVerifyJarTask {
 
-  void setJarTask(Zip jarTask) {
-    this.jarTask = jarTask
+  @Internal TaskProvider<? extends Zip> jarTask
+
+  @Internal abstract RegularFileProperty getJar()
+  @Inject abstract ArchiveOperations getArchiveOps()
+
+  void setJarTask(TaskProvider<? extends Zip> jarTask) {
     this.dependsOn(jarTask)
+    this.jarTask = jarTask
+    this.jar.set(jarTask.flatMap { it.archiveFile })
   }
 
-  @Input
-  Map<String, List<String>> expectedJars
+  @Override
+  protected Collection<String> actualJarNames(String directoryInJar) {
+    archiveOps.zipTree(jar).matching {
+      include "${directoryInJar}/*.jar"
+      include "${directoryInJar}/*.zip"
+    }.files.collect { it.name }
+  }
 
-  @TaskAction
-  void perform() {
-    def expectedMessages = []
-
-    expectedJars.each { directoryInJar, expectedJarsInDir ->
-      FileTree tree = project.zipTree(jarTask.archiveFile).matching {
-        include "${directoryInJar}/*.jar"
-        include "${directoryInJar}/*.zip"
-      }
-      def allJars = tree.files.collect { it.name }.sort()
-
-      if (!allJars.equals(expectedJarsInDir.sort())) {
-        if (!(allJars - expectedJarsInDir).empty) {
-          expectedMessages += ["Got some extra jars in ${jarTask.archiveFile.get()}!${directoryInJar} that were not expected"]
-          (allJars - expectedJarsInDir).each { jar ->
-            expectedMessages += ["  - ${jar}"]
-          }
-        }
-
-        if (!(expectedJarsInDir - allJars).empty) {
-          expectedMessages += ["Some jars that were expected in ${jarTask.archiveFile.get()}!${directoryInJar} were not present"]
-          (expectedJarsInDir - allJars).each { jar ->
-            expectedMessages += ["  - ${jar}"]
-          }
-        }
-      }
-    }
-
-    if (!expectedMessages.empty) {
-      throw new IllegalStateException(expectedMessages.join(System.lineSeparator()))
-    }
+  @Override
+  protected String describe(String directoryInJar) {
+    "${jar.get()}!${directoryInJar}"
   }
 }

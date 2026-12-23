@@ -16,7 +16,7 @@
 package com.thoughtworks.go.apiv1.agentjobhistory
 
 import com.thoughtworks.go.api.SecurityTestTrait
-import com.thoughtworks.go.api.spring.ApiAuthenticationHelper
+import com.thoughtworks.go.api.spring.ApiAuthorizationHelper
 import com.thoughtworks.go.apiv1.agentjobhistory.representers.AgentJobHistoryRepresenter
 import com.thoughtworks.go.domain.JobInstances
 import com.thoughtworks.go.domain.JobResult
@@ -51,7 +51,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
 
   @Override
   AgentJobHistoryControllerV1 createControllerInstance() {
-    new AgentJobHistoryControllerV1(new ApiAuthenticationHelper(securityService, goConfigService), jobInstanceService, agentService)
+    new AgentJobHistoryControllerV1(new ApiAuthorizationHelper(securityService, goConfigService), jobInstanceService, agentService)
   }
 
   @Nested
@@ -70,17 +70,21 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
       def offset = 0
       def sortOrder = SortOrder.DESC
 
-      def pagination = Pagination.pageStartingAt(offset, totalCompletedJobs, pageSize)
+      def pagination = Pagination.pageByOffset(offset, totalCompletedJobs, pageSize)
       def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
 
-      when(agentService.findAgent(uuid)).thenReturn(AgentInstanceMother.idleWith(uuid))
+      def agent = AgentInstanceMother.idleWith(uuid)
+      def jobInstances = new JobInstancesModel(new JobInstances(jobInstance), pagination)
+
+      when(agentService.findAgent(uuid)).thenReturn(agent)
       when(jobInstanceService.totalCompletedJobsCountOn(uuid)).thenReturn(totalCompletedJobs)
-      when(jobInstanceService.completedJobsOnAgent(uuid, JobInstanceService.JobHistoryColumns.completed, sortOrder, pagination)).thenReturn(new JobInstancesModel(new JobInstances(jobInstance), pagination))
+      when(jobInstanceService.completedJobsOnAgent(uuid, JobInstanceService.JobHistoryColumns.completed, sortOrder, pagination)).thenReturn(jobInstances)
 
       getWithApiHeader(Routes.AgentJobHistory.forAgent(uuid))
       assertThatResponse()
         .isOk()
         .hasContentType(controller.mimeType)
+        .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstances)
 
       verify(jobInstanceService).totalCompletedJobsCountOn(uuid)
       verify(jobInstanceService).completedJobsOnAgent(uuid, JobInstanceService.JobHistoryColumns.completed, sortOrder, pagination)
@@ -95,11 +99,12 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
         @Test
         void 'should allow `offset` with value `0`'() {
 
-          def pagination = Pagination.pageStartingAt(0, 42, 10)
+          def pagination = Pagination.pageByOffset(0, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -107,7 +112,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
 
         @Test
@@ -121,11 +126,12 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
 
         @Test
         void 'should allow positive offset'() {
-          def pagination = Pagination.pageStartingAt(1, 42, 10)
+          def pagination = Pagination.pageByOffset(1, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -133,7 +139,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
       }
 
@@ -161,11 +167,12 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
 
         @Test
         void 'should allow page_size of 10'() {
-          def pagination = Pagination.pageStartingAt(0, 42, 10)
+          def pagination = Pagination.pageByOffset(0, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -174,16 +181,17 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
 
         @Test
         void 'should allow page_size of 100'() {
-          def pagination = Pagination.pageStartingAt(0, 42, 100)
+          def pagination = Pagination.pageByOffset(0, 42, 100)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -192,7 +200,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
       }
 
@@ -210,11 +218,12 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
 
         @Test
         void 'should allow good `sort_column` name'() {
-          def pagination = Pagination.pageStartingAt(0, 42, 10)
+          def pagination = Pagination.pageByOffset(0, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -223,7 +232,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
       }
 
@@ -231,11 +240,12 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
       class SortOrder {
         @Test
         void 'should allow ASC `sort_order`'() {
-          def pagination = Pagination.pageStartingAt(0, 42, 10)
+          def pagination = Pagination.pageByOffset(0, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -244,16 +254,17 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
 
         @Test
         void 'should allow DESC `sort_order`'() {
-          def pagination = Pagination.pageStartingAt(0, 42, 10)
+          def pagination = Pagination.pageByOffset(0, 42, 10)
           def jobInstance = JobInstanceMother.completed("blah", JobResult.Passed)
           def jobInstancesModel = new JobInstancesModel(new JobInstances(jobInstance), pagination)
 
-          when(agentService.findAgent("some-agent")).thenReturn(AgentInstanceMother.idleWith("some-agent"))
+          def agent = AgentInstanceMother.idleWith("some-agent")
+          when(agentService.findAgent("some-agent")).thenReturn(agent)
           when(jobInstanceService.totalCompletedJobsCountOn(any())).thenReturn(42)
           when(jobInstanceService.completedJobsOnAgent(any(), any(), any(), any())).thenReturn(jobInstancesModel)
 
@@ -262,7 +273,7 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
           assertThatResponse()
             .isOk()
             .hasContentType(controller.mimeType)
-            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, "some-agent", jobInstancesModel)
+            .hasBodyWithJsonObject(AgentJobHistoryRepresenter, agent, jobInstancesModel)
         }
 
         @Test
@@ -279,6 +290,8 @@ class AgentJobHistoryControllerV1Test implements SecurityServiceTrait, Controlle
 
     @Nested
     class Security implements SecurityTestTrait, AdminUserSecurity {
+      @Delegate SecurityServiceTrait s = AgentJobHistoryControllerV1Test.this
+      @Delegate ControllerTrait<AgentJobHistoryControllerV1> c = AgentJobHistoryControllerV1Test.this
 
       @Override
       String getControllerMethodUnderTest() {

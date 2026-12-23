@@ -17,7 +17,6 @@ package com.thoughtworks.go.config.materials.git;
 
 import com.thoughtworks.go.config.ConfigAttribute;
 import com.thoughtworks.go.config.ConfigTag;
-import com.thoughtworks.go.config.ValidationContext;
 import com.thoughtworks.go.config.materials.PasswordAwareMaterial;
 import com.thoughtworks.go.config.materials.ScmMaterialConfig;
 import com.thoughtworks.go.util.command.UrlArgument;
@@ -45,8 +44,6 @@ public class GitMaterialConfig extends ScmMaterialConfig implements PasswordAwar
     @ConfigAttribute(value = "shallowClone")
     private boolean shallowClone;
 
-    private String submoduleFolder;
-
     public GitMaterialConfig() {
         super(TYPE);
     }
@@ -70,22 +67,27 @@ public class GitMaterialConfig extends ScmMaterialConfig implements PasswordAwar
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        if (!super.equals(o)) return false;
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        if (!super.equals(o)) {
+            return false;
+        }
         GitMaterialConfig that = (GitMaterialConfig) o;
         return Objects.equals(url, that.url) &&
-                Objects.equals(branch, that.branch) &&
-                Objects.equals(submoduleFolder, that.submoduleFolder);
+                Objects.equals(branch, that.branch);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), url, branch, submoduleFolder);
+        return Objects.hash(super.hashCode(), url, branch);
     }
 
     @Override
-    public void validateConcreteScmMaterial(ValidationContext validationContext) {
+    public void validateConcreteScmMaterial() {
         validateMaterialUrl(this.url);
         validateBranchOrRefSpec(this.branch);
         validateCredentials();
@@ -94,7 +96,7 @@ public class GitMaterialConfig extends ScmMaterialConfig implements PasswordAwar
 
     @Override
     public String getUriForDisplay() {
-        return this.url.forDisplay();
+        return url != null ? url.forDisplay() : null;
     }
 
     @Override
@@ -110,24 +112,9 @@ public class GitMaterialConfig extends ScmMaterialConfig implements PasswordAwar
         this.branch = branch;
     }
 
-    public String getSubmoduleFolder() {
-        return submoduleFolder;
-    }
-
-    public void setSubmoduleFolder(String submoduleFolder) {
-        this.submoduleFolder = submoduleFolder;
-    }
-
     @Override
     public boolean isCheckExternals() {
         return false;
-    }
-
-    @Override
-    public String getShortRevision(String revision) {
-        if (revision == null) return null;
-        if (revision.length() < 7) return revision;
-        return revision.substring(0, 7);
     }
 
     @Override
@@ -135,7 +122,6 @@ public class GitMaterialConfig extends ScmMaterialConfig implements PasswordAwar
         return "GitMaterialConfig{" +
                 "url=" + url +
                 ", branch='" + branch + '\'' +
-                ", submoduleFolder='" + submoduleFolder + '\'' +
                 ", shallowClone=" + shallowClone +
                 '}';
     }

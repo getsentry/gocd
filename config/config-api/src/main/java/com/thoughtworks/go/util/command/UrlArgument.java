@@ -16,20 +16,19 @@
 package com.thoughtworks.go.util.command;
 
 import com.thoughtworks.go.config.ConfigAttributeValue;
-import org.apache.commons.lang3.StringUtils;
+import com.thoughtworks.go.util.command.UrlUserInfo.RawUserInfo;
 import org.apache.http.client.utils.URIBuilder;
+import org.jetbrains.annotations.NotNull;
 
-import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.regex.Pattern;
 
 import static com.thoughtworks.go.util.ExceptionUtils.bombIfNull;
-import static org.apache.commons.lang3.StringUtils.isBlank;
+import static com.thoughtworks.go.util.command.UrlUserInfo.urlCannotHaveUserInfo;
 
 @ConfigAttributeValue(fieldName = "url")
 public class UrlArgument extends CommandArgument {
-    private static final String URL_DUMB_VALIDATION_REGEX = "^[a-zA-Z0-9/#].*";
-    private static final Pattern pattern = Pattern.compile(URL_DUMB_VALIDATION_REGEX);
+    private static final Pattern URL_DUMB_VALIDATION_REGEX = Pattern.compile("^[a-zA-Z0-9/#].*");
 
     protected String url;
 
@@ -43,27 +42,26 @@ public class UrlArgument extends CommandArgument {
         return url;
     }
 
-    //TODO: Change this later to use URIBuilder
     @Override
     public String forDisplay() {
-        try {
-            URI uri = new URI(sanitizeUrl());
-            if (uri.getUserInfo() != null) {
-                uri = new URI(uri.getScheme(), clean(uri.getScheme(), uri.getUserInfo()), uri.getHost(), uri.getPort(), uri.getPath(), uri.getQuery(), uri.getFragment());
-            }
-            return uri.toString();
-        } catch (URISyntaxException e) {
-            return url;
-        }
+        return modifyUserInfo(sanitized(), UrlArgument::redactUserInfo);
     }
 
-    private String clean(String scheme, String userInfo) {
-        if (userInfo.contains(":")) {
-            return userInfo.replaceFirst(":.*", ":******");
-        } else if ("ssh".equals(scheme) || "svn+ssh".equals(scheme)) {
-            return userInfo;
-        }
-        return "******";
+    static String modifyUserInfo(String url, UserInfoRedactor userInfoRedactor) {
+        return RawUserInfo.from(url)
+            .map(raw -> raw.replacedWith(userInfoRedactor.redact(raw.scheme(), raw.userInfo())))
+            .orElse(url);
+    }
+
+    interface UserInfoRedactor {
+        String redact(String scheme, String userInfo);
+    }
+
+    private static String redactUserInfo(String scheme, String userInfo) {
+        UrlUserInfo urlUserInfo = new UrlUserInfo(userInfo);
+        return urlUserInfo.isPossiblyToken() && ("ssh".equals(scheme) || "svn+ssh".equals(scheme))
+            ? userInfo
+            : urlUserInfo.maskedUserInfo();
     }
 
     @Override
@@ -71,41 +69,28 @@ public class UrlArgument extends CommandArgument {
         return this.url;
     }
 
-    protected String sanitizeUrl() {
+    String sanitized() {
         return this.url;
     }
-
 
     public static UrlArgument create(String url) {
         return new UrlArgument(url);
     }
 
     @Override
-    public String replaceSecretInfo(String line) {
-        if (StringUtils.isBlank(line)) {
-            return line;
+    public @NotNull Redactable redactFrom(@NotNull Redactable toRedact) {
+        if (toRedact.isBlank()) {
+            return toRedact;
         }
 
-        if (isBlank(this.url)) {
-            return line;
-        }
-
-        try {
-            final URIBuilder uriBuilder = new URIBuilder(this.url).setPath(null).setCustomQuery(null).setFragment(null);
-            final UrlUserInfo urlUserInfo = new UrlUserInfo(uriBuilder.getUserInfo());
-            if (uriBuilder.getUserInfo() != null) {
-                line = line.replace(uriBuilder.getUserInfo(), urlUserInfo.maskedUserInfo());
-            }
-        } catch (URISyntaxException e) {
-            //Ignore as url is not according to URI specs
-        }
-
-        return line;
+        return RawUserInfo.from(url)
+            .map(raw -> toRedact.next(toRedact.value().replace(raw.userInfo(), new UrlUserInfo(raw.userInfo()).maskedUserInfo())))
+            .orElse(toRedact);
     }
 
     @Override
     public boolean equal(CommandArgument that) {
-        //BUG #3276 - on windows svn info includes a password in svn+ssh
+        //BUG #3276 - on Windows svn info includes a password in svn+ssh
         if (url.startsWith("svn+ssh")) {
             return this.originalArgument().equals(that.originalArgument());
         }
@@ -121,14 +106,18 @@ public class UrlArgument extends CommandArgument {
     }
 
     public String withoutCredentials() {
+        if (urlCannotHaveUserInfo(url)) {
+            return url;
+        }
+
         try {
-            return new URIBuilder(this.sanitizeUrl()).setUserInfo(null).build().toString();
-        } catch (URISyntaxException e) {
+            return new URIBuilder(this.sanitized()).setUserInfo(null).build().toString();
+        } catch (URISyntaxException ignore) {
             return url;
         }
     }
 
     public boolean isValidURLOrLocalPath() {
-        return pattern.matcher(url).matches();
+        return URL_DUMB_VALIDATION_REGEX.matcher(url).matches();
     }
 }

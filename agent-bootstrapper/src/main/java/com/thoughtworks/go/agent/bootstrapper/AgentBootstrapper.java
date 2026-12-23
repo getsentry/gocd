@@ -25,42 +25,44 @@ import com.thoughtworks.go.util.SystemEnvironment;
 import com.thoughtworks.go.util.SystemUtil;
 import com.thoughtworks.go.util.validators.FileValidator;
 import com.thoughtworks.go.util.validators.Validation;
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.IOCase;
-import org.apache.commons.io.filefilter.FalseFileFilter;
-import org.apache.commons.io.filefilter.RegexFileFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 public class AgentBootstrapper {
 
     private static final int DEFAULT_WAIT_TIME_BEFORE_RELAUNCH_IN_MS = 10000;
     public static final String WAIT_TIME_BEFORE_RELAUNCH_IN_MS = "agent.bootstrapper.wait.time.before.relaunch.in.ms";
     public static final String DEFAULT_LOGBACK_CONFIGURATION_FILE = "agent-bootstrapper-logback.xml";
-    public static final RegexFileFilter AGENT_LAUNCHER_TMP_FILE_FILTER = new RegexFileFilter("([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})agent-launcher.jar", IOCase.INSENSITIVE);
+    public static final Pattern AGENT_LAUNCHER_TMP_FILE_PATTERN = Pattern.compile("([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})agent-launcher.jar", Pattern.CASE_INSENSITIVE);
 
     int waitTimeBeforeRelaunch = SystemUtil.getIntProperty(WAIT_TIME_BEFORE_RELAUNCH_IN_MS, DEFAULT_WAIT_TIME_BEFORE_RELAUNCH_IN_MS);
     private static final Logger LOG = LoggerFactory.getLogger(AgentBootstrapper.class);
 
-    private boolean loop;
-
-    private Thread launcherThread;
+    private final AtomicBoolean continueTrying = new AtomicBoolean(true);
+    private final boolean jvmExitOnFailure;
 
     public AgentBootstrapper() {
+        jvmExitOnFailure = true;
+    }
+
+    public AgentBootstrapper(boolean oneShot) {
+        continueTrying.set(!oneShot);
+        jvmExitOnFailure = !oneShot;
     }
 
     public static void main(String[] argv) {
         AgentBootstrapperArgs args = new AgentCLI().parse(argv);
-        new LogConfigurator(DEFAULT_LOGBACK_CONFIGURATION_FILE).runWithLogger(() -> new AgentBootstrapper().go(true, args));
+        new LogConfigurator(DEFAULT_LOGBACK_CONFIGURATION_FILE).runWithLogger(() -> new AgentBootstrapper().go(args));
     }
 
-    public void go(boolean shouldLoop, AgentBootstrapperArgs bootstrapperArgs) {
-        loop = shouldLoop;
-        launcherThread = Thread.currentThread();
-
+    public void go(AgentBootstrapperArgs bootstrapperArgs) {
+        LOG.info("Agent Bootstrapper {} started; cleaning up last bootstrap...", version());
         validate();
         cleanupTempFiles();
 
@@ -68,16 +70,17 @@ public class AgentBootstrapper {
         DefaultAgentLaunchDescriptorImpl descriptor = new DefaultAgentLaunchDescriptorImpl(bootstrapperArgs, this);
 
         do {
-            ClassLoader tccl = launcherThread.getContextClassLoader();
+            ClassLoader tccl = Thread.currentThread().getContextClassLoader();
             try (AgentLauncherCreator agentLauncherCreator = getLauncherCreator()) {
+                LOG.info("Creating launcher to download agent binaries...");
                 AgentLauncher launcher = agentLauncherCreator.createLauncher();
-                LOG.info("Attempting create and start launcher...");
+                LOG.info("Starting launcher...");
                 setContextClassLoader(launcher.getClass().getClassLoader());
                 returnValue = launcher.launch(descriptor);
                 resetContextClassLoader(tccl);
-                LOG.info("Launcher returned with code {}(0x{})", returnValue, Integer.toHexString(returnValue).toUpperCase());
+                LOG.info("Launcher returned with {}", returnDesc(returnValue));
                 if (returnValue == AgentLauncher.IRRECOVERABLE_ERROR) {
-                    loop = false;
+                    break;
                 }
             } catch (Exception e) {
                 LOG.error("Error starting launcher", e);
@@ -90,18 +93,31 @@ public class AgentBootstrapper {
             if (returnValue != AgentLauncher.NOT_UP_TO_DATE) {
                 waitForRelaunchTime();
             }
-        } while (loop);
+        } while (continueTrying.get());
 
         LOG.info("Agent Bootstrapper stopped");
 
-        jvmExit(returnValue);
+        if (jvmExitOnFailure) {
+            jvmExit(returnValue);
+        }
+    }
+
+    static String returnDesc(int code) {
+        return switch (code) {
+            case AgentLauncher.IRRECOVERABLE_ERROR -> "IRRECOVERABLE_ERROR (%d / 0x%x)".formatted(code, code);
+            case AgentLauncher.NOT_UP_TO_DATE -> "NOT_UP_TO_DATE (%d / 0x%x)".formatted(code, code);
+            case -373 -> "AGENT_FATAL_EXCEPTION_OCCURRED (%d / 0x%x)".formatted(code, code);
+            case 0 -> "DONE (%d / 0x%x)".formatted(code, code);
+            default -> "UNKNOWN (%d / 0x%x)".formatted(code, code);
+        };
     }
 
     private void cleanupTempFiles() {
-        FileUtils.deleteQuietly(new File(FileUtil.TMP_PARENT_DIR));
-        FileUtils.deleteQuietly(new File("exploded_agent_launcher_dependencies")); // launchers extracted from old versions
-        FileUtils.listFiles(new File("."), AGENT_LAUNCHER_TMP_FILE_FILTER, FalseFileFilter.INSTANCE).forEach(FileUtils::deleteQuietly);
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "trust.jks"));
+        FileUtil.deleteQuietly(new File(FileUtil.TMP_PARENT_DIR));
+        FileUtil.deleteQuietly(new File("exploded_agent_launcher_dependencies")); // launchers extracted from old versions
+        Arrays.stream(Objects.requireNonNullElseGet(new File(".").listFiles((dir, name) -> AGENT_LAUNCHER_TMP_FILE_PATTERN.matcher(name).matches()), () -> new File[0]))
+            .forEach(FileUtil::deleteQuietly);
+        FileUtil.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "trust.jks"));
     }
 
     void waitForRelaunchTime() {
@@ -130,7 +146,7 @@ public class AgentBootstrapper {
     }
 
     public void stopLooping() {
-        loop = false;
+        continueTrying.set(false);
     }
 
     void validate() {

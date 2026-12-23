@@ -15,12 +15,14 @@
  */
 
 import {ApiResult, SuccessResponse} from "helpers/api_request_builder";
+import {SparkRoutes} from "helpers/spark_routes";
 import _ from "lodash";
 import m from "mithril";
 import {PipelineConfig} from "models/pipeline_configs/pipeline_config";
 import {TemplateConfig} from "models/pipeline_configs/template_config";
 import {MessageType} from "views/components/flash_message";
 import {HeaderPanel} from "views/components/header_panel";
+import {SupportedTypes, TabHandler, TabLevel} from "views/pages/clicky_pipeline_config/tab_handler";
 import {ArtifactsTabContent} from "views/pages/clicky_pipeline_config/tabs/job/artifacts_tab_content";
 import {CustomTabTabContent} from "views/pages/clicky_pipeline_config/tabs/job/custom_tab_tab_content";
 import {
@@ -46,9 +48,9 @@ import {
 } from "views/pages/clicky_pipeline_config/tabs/stage/stage_environment_variable_tab_content";
 import {StageSettingsTabContent} from "views/pages/clicky_pipeline_config/tabs/stage/stage_settings_tab_content";
 import {TabContent} from "views/pages/clicky_pipeline_config/tabs/tab_content";
-import {SupportedTypes, TabHandler, TabLevel} from "views/pages/clicky_pipeline_config/tab_handler";
 import {PageState} from "views/pages/page";
-import {PipelinePauseHeader} from "views/pages/pipeline_activity/common/pipeline_pause_header";
+import {PipelineHeaderTitle} from "views/pages/partials/pipeline_header_title";
+import {PipelinePauseActions} from "views/pages/partials/pipeline_pause_actions";
 
 export class PipelineConfigPage<T> extends TabHandler<T> {
   private templateConfig?: TemplateConfig;
@@ -179,12 +181,16 @@ export class PipelineConfigPage<T> extends TabHandler<T> {
   }
 
   protected headerPanel(vnode: m.Vnode<null, T>): any {
-    const title = <PipelinePauseHeader pipelineName={PipelineConfigSPARouteHelper.routeInfo().params.pipeline_name}
-                                       flashMessage={this.flashMessage}
-                                       shouldShowPauseUnpause={true}
-                                       shouldShowPipelineSettings={false}/>;
+    const pipelineName = PipelineConfigSPARouteHelper.routeInfo().params.pipeline_name;
+    const title        = <PipelineHeaderTitle pipelineName={pipelineName}
+                                               link={SparkRoutes.pipelineDashboardPath(pipelineName)}
+                                               linkTitle="View pipeline on dashboard"/>;
+    const actions      = <PipelinePauseActions pipelineName={pipelineName}
+                                               flashMessage={this.flashMessage}
+                                               shouldShowPauseUnpause={true}
+                                               shouldShowPipelineSettings={false}/>;
 
-    return <HeaderPanel title={title} sectionName={this.pageName()} help={this.helpText()}/>;
+    return <HeaderPanel title={title} sectionName={this.pageName()} buttons={actions} help={this.helpText()}/>;
   }
 
   protected hasEntityConfigChanged() {

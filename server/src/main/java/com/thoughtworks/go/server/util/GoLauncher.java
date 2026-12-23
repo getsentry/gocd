@@ -15,50 +15,21 @@
  */
 package com.thoughtworks.go.server.util;
 
-import com.thoughtworks.go.logging.LogConfigurator;
 import com.thoughtworks.go.server.GoServer;
-import com.thoughtworks.go.util.GoConstants;
-import com.thoughtworks.go.util.SystemEnvironment;
-import org.apache.commons.io.FileUtils;
+import lombok.experimental.UtilityClass;
 
-import java.io.File;
-
-
+@UtilityClass
 public final class GoLauncher {
-
-    public static final String DEFAULT_LOGBACK_CONFIGURATION_FILE = "logback.xml";
-
-    private GoLauncher() {
-    }
-
     public static void main(String[] args) {
-        SystemEnvironment systemEnvironment = new SystemEnvironment();
-        systemEnvironment.setProperty(GoConstants.USE_COMPRESSED_JAVASCRIPT, Boolean.toString(true));
-        LogConfigurator logConfigurator = new LogConfigurator(DEFAULT_LOGBACK_CONFIGURATION_FILE);
-        logConfigurator.initialize();
+        ServerLogging.initialize();
 
         try {
-            cleanupTempFiles();
-            new GoServer().go();
+            new GoServer().go(ServerLogging::shutdown);
         } catch (Exception e) {
             System.err.println("ERROR: Failed to start GoCD server. Please check the logs.");
+            //noinspection CallToPrintStackTrace
             e.printStackTrace();
             System.exit(1);
         }
     }
-
-
-    private static void cleanupTempFiles() {
-        FileUtils.deleteQuietly(new File("agent-bootstrapper.jar"));
-        FileUtils.deleteQuietly(new File("agent.jar"));
-        FileUtils.deleteQuietly(new File("agent-launcher.jar"));
-        FileUtils.deleteQuietly(new File("config.properties"));
-        FileUtils.deleteQuietly(new File("historical_jars"));
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "agentkeystore"));
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "gadget_truststore.jks"));
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "config.properties"));
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "go-config-before-migration-91.xml"));
-        FileUtils.deleteQuietly(new File(new SystemEnvironment().getConfigDir(), "go-config-before-migration-92.xml"));
-    }
-
 }

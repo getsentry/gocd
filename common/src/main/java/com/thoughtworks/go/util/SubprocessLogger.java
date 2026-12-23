@@ -16,16 +16,23 @@
 package com.thoughtworks.go.util;
 
 import com.thoughtworks.go.process.CurrentProcess;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Understands handling subprocesses
  */
-public class SubprocessLogger implements Runnable {
-    private CurrentProcess currentProcess;
+public class SubprocessLogger {
     private static final Logger LOGGER = LoggerFactory.getLogger(SubprocessLogger.class);
-    private Thread exitHook;
+    private static final ThreadFactory THREAD_FACTORY = Thread.ofVirtual()
+        .name("SubprocessLogger-", 1)
+        .factory();
+
+    private final CurrentProcess currentProcess;
+    private volatile Thread exitHook;
     private String warnMessage = "Logged all subprocesses.";
 
     public SubprocessLogger() {
@@ -41,14 +48,24 @@ public class SubprocessLogger implements Runnable {
         Runtime.getRuntime().addShutdownHook(exitHook());
     }
 
+    @VisibleForTesting
     Thread exitHook() {
         if (exitHook == null) {
-            exitHook = new Thread(this);
+            exitHook = THREAD_FACTORY.newThread(this::logSubprocess);
         }
         return exitHook;
     }
 
-    private void logSubprocess() {
+    public void logSubprocesses(String warnMessage) {
+        logSubprocesses(warnMessage, currentProcess);
+    }
+
+    @VisibleForTesting
+    void logSubprocess() {
+        logSubprocesses(warnMessage, currentProcess);
+    }
+
+    private static void logSubprocesses(String warnMessage, CurrentProcess currentProcess) {
         final StringBuffer processDetails = new StringBuffer();
 
         currentProcess.immediateChildren().forEach(processInfo ->
@@ -60,8 +77,4 @@ public class SubprocessLogger implements Runnable {
         }
     }
 
-    @Override
-    public void run() {
-        logSubprocess();
-    }
 }

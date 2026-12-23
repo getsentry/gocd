@@ -31,13 +31,21 @@ import {Permission, Permissions, SupportedEntity} from "models/shared/permission
 import {ElasticAgentsExtensionType, ExtensionTypeString} from "models/shared/plugin_infos_new/extension_type";
 import {PluginInfos} from "models/shared/plugin_infos_new/plugin_info";
 import {PluginInfoCRUD} from "models/shared/plugin_infos_new/plugin_info_crud";
-import {Primary} from "views/components/buttons";
+import {ButtonIcon, Primary} from "views/components/buttons";
 import {FlashMessage, MessageType} from "views/components/flash_message";
 import {HeaderPanel} from "views/components/header_panel";
 import {Link} from "views/components/link";
 import {DeleteConfirmModal} from "views/components/modal/delete_confirm_modal";
 import {NoPluginsOfTypeInstalled} from "views/components/no_plugins_installed";
 import {CloseListener} from "views/components/wizard";
+import {ClusterProfileOperations} from "views/pages/elastic_agent_configurations/cluster_profile_widget";
+import {CloneClusterProfileModal} from "views/pages/elastic_agent_configurations/cluster_profiles_modals";
+import {ClusterProfilesWidget} from "views/pages/elastic_agent_configurations/cluster_profiles_widget";
+import {
+  CloneElasticProfileModal,
+  UsageElasticProfileModal
+} from "views/pages/elastic_agent_configurations/elastic_agent_profiles_modals";
+import {ElasticAgentOperations} from "views/pages/elastic_agent_configurations/elastic_profiles_widget";
 import {HelpText} from "views/pages/elastic_agents/help_text";
 import {
   openWizardForAdd,
@@ -45,14 +53,6 @@ import {
   openWizardForEditClusterProfile,
   openWizardForEditElasticProfile
 } from "views/pages/elastic_agents/wizard";
-import {CloneClusterProfileModal} from "views/pages/elastic_agent_configurations/cluster_profiles_modals";
-import {ClusterProfilesWidget} from "views/pages/elastic_agent_configurations/cluster_profiles_widget";
-import {ClusterProfileOperations} from "views/pages/elastic_agent_configurations/cluster_profile_widget";
-import {
-  CloneElasticProfileModal,
-  UsageElasticProfileModal
-} from "views/pages/elastic_agent_configurations/elastic_agent_profiles_modals";
-import {ElasticAgentOperations} from "views/pages/elastic_agent_configurations/elastic_profiles_widget";
 import {Page, PageState} from "views/pages/page";
 import {RequiresPluginInfos, SaveOperation} from "views/pages/page_operations";
 
@@ -339,11 +339,11 @@ export class ElasticAgentsPage extends Page<null, State> {
               this.mergeElasticProfilePermissions(vnode.state.elasticProfiles(), elasticProfilePermissions);
 
               this.pageState = PageState.OK;
-            }, () => this.setErrorState());
+            }, this.setErrorState);
 
-          }, () => this.setErrorState());
+          }, this.setErrorState);
         },
-        () => this.setErrorState()
+        this.setErrorState
       );
     });
   }
@@ -378,7 +378,7 @@ export class ElasticAgentsPage extends Page<null, State> {
     const hasPluginInstalled = vnode.state.pluginInfos().length !== 0;
     const isWizardClose      = vnode.state.isWizardOpen !== undefined && !vnode.state.isWizardOpen();
     if (hasPluginInstalled && isWizardClose) {
-      return <Primary onclick={vnode.state.clusterProfileOperations.onAdd}>Add</Primary>;
+      return <Primary icon={ButtonIcon.ADD} onclick={vnode.state.clusterProfileOperations.onAdd}>Create Cluster Profile</Primary>;
     }
   }
 

@@ -16,7 +16,6 @@
 
 package com.thoughtworks.go.server.database;
 
-import com.thoughtworks.go.server.database.h2.DefaultH2DataSource;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.dbcp2.BasicDataSource;
@@ -28,8 +27,6 @@ import java.io.UncheckedIOException;
 import java.util.Properties;
 import java.util.ServiceLoader;
 import java.util.function.Function;
-
-import static org.apache.commons.lang3.StringUtils.isBlank;
 
 @Slf4j
 public class ConnectionManager {
@@ -55,27 +52,44 @@ public class ConnectionManager {
         this.decrypter = decrypter;
     }
 
-    public void backup(File targetDir) throws Exception {
+    public void backup(File targetDir) {
         getBackupProcessor().backup(targetDir, getDataSourceInstance(), getDbProperties());
     }
 
     private BasicDataSource createDataSource() {
+
         final DbProperties dbProperties = getDbProperties();
-        BasicDataSource basicDataSource = new BasicDataSource();
+        BasicDataSource basicDataSource = isDefaultH2Database(dbProperties)
+            ? forH2BasicConnection(dbProperties)
+            : forGenericBasicConnection(dbProperties);
 
-        if (isBlank(dbProperties.url())) {
-            return DefaultH2DataSource.defaultH2DataSource(basicDataSource, dbProperties);
-        }
+        // Set pool behaviour
+        basicDataSource.setMaxIdle(dbProperties.maxIdle());
+        basicDataSource.setMaxTotal(dbProperties.maxTotal());
 
+        return basicDataSource;
+    }
+
+    private static boolean isDefaultH2Database(DbProperties dbProperties) {
+        return dbProperties.url().isBlank();
+    }
+
+    private static BasicDataSource forGenericBasicConnection(DbProperties dbProperties) {
+        BasicDataSource basicDataSource;
+        basicDataSource = new BasicDataSource();
         basicDataSource.setDriverClassName(dbProperties.driver());
         basicDataSource.setUrl(dbProperties.url());
         basicDataSource.setUsername(dbProperties.user());
         basicDataSource.setPassword(dbProperties.password());
-
-        basicDataSource.setMaxTotal(dbProperties.maxTotal());
-        basicDataSource.setMaxIdle(dbProperties.maxIdle());
         basicDataSource.setConnectionProperties(dbProperties.connectionPropertiesAsString());
         return basicDataSource;
+    }
+
+    private static BasicDataSource forH2BasicConnection(DbProperties dbProperties) {
+        return ServiceLoader.load(H2DefaultDataSourceProvider.class)
+            .findFirst()
+            .orElseThrow(() -> new RuntimeException("An H2 default data source provider was not found, and no database URL was specified."))
+            .create(dbProperties);
     }
 
     private BackupProcessor createBackupProcessor() {
@@ -106,9 +120,10 @@ public class ConnectionManager {
         Properties propertiesFromConfigFile = new Properties();
         propertiesFromConfigFile.putAll(systemProperties);
 
-        if (dbConfigFileExists(systemProperties, configDir)) {
-            log.info("Loading database config from file {}", dbConfigFile(propertiesFromConfigFile, configDir));
-            try (FileInputStream is = new FileInputStream(dbConfigFile(propertiesFromConfigFile, configDir))) {
+        File configFile = dbConfigFile(propertiesFromConfigFile, configDir);
+        if (configFile != null && configFile.exists()) {
+            log.info("Loading database config from file {}", configFile);
+            try (FileInputStream is = new FileInputStream(configFile)) {
                 propertiesFromConfigFile.load(is);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
@@ -119,17 +134,8 @@ public class ConnectionManager {
         return new DbProperties().initializeFrom(propertiesFromConfigFile, decrypter);
     }
 
-    private static boolean dbConfigFileExists(Properties properties, File configDir) {
-        File file = dbConfigFile(properties, configDir);
-        if (file != null) {
-            return file.exists();
-        } else {
-            return false;
-        }
-    }
-
     private static File dbConfigFile(Properties properties, File configDir) {
-        if (isBlank(dbConfigFilePath(properties))) {
+        if (dbConfigFilePath(properties).isBlank()) {
             return null;
         }
         return new File(configDir, dbConfigFilePath(properties));
@@ -137,5 +143,12 @@ public class ConnectionManager {
 
     private static String dbConfigFilePath(Properties properties) {
         return properties.getProperty("go.db.config", "db.properties");
+    }
+
+    /**
+     * Provides the data source for the default (embedded) database, used when no database URL is configured.
+     */
+    public interface H2DefaultDataSourceProvider {
+        BasicDataSource create(DbProperties properties);
     }
 }

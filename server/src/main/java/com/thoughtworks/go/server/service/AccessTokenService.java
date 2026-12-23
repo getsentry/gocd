@@ -24,7 +24,6 @@ import com.thoughtworks.go.server.domain.Username;
 import com.thoughtworks.go.server.exceptions.InvalidAccessTokenException;
 import com.thoughtworks.go.server.exceptions.RevokedAccessTokenException;
 import com.thoughtworks.go.util.Clock;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +39,7 @@ import java.util.concurrent.ConcurrentMap;
 @Service
 public class AccessTokenService {
     private static final Logger LOGGER = LoggerFactory.getLogger(AccessTokenService.class);
+    @SuppressWarnings("LoggerInitializedWithForeignClass")
     private static final Logger ACCESS_TOKEN_LOGGER = LoggerFactory.getLogger(AccessToken.class);
     private final Clock timeProvider;
 
@@ -65,7 +65,7 @@ public class AccessTokenService {
 
     public AccessToken find(long id, String username) {
         AccessToken token;
-        if (securityService.isUserAdmin(new Username(username))) {
+        if (securityService.hasAdminPermission(new Username(username))) {
             token = accessTokenDao.loadForAdminUser(id);
         } else {
             token = accessTokenDao.loadNotDeletedTokenForUser(id, username);
@@ -90,19 +90,19 @@ public class AccessTokenService {
         return token;
     }
 
-    public AccessToken findByAccessToken(String actualToken) {
-        if (actualToken.length() != 40) {
+    public AccessToken findByAccessToken(String userSuppliedToken) {
+        if (userSuppliedToken.length() != 40) {
             throw new InvalidAccessTokenException();
         }
 
-        String saltId = StringUtils.substring(actualToken, 0, 8);
-
-        AccessToken token = accessTokenDao.findAccessTokenBySaltId(saltId);
+        String userSuppliedSaltId = userSuppliedToken.substring(0, 8);
+        AccessToken token = accessTokenDao.findAccessTokenBySaltId(userSuppliedSaltId);
         if (token == null) {
             throw new InvalidAccessTokenException();
         }
 
-        boolean isValid = token.isValidToken(actualToken);
+        String userSuppliedTokenValue = userSuppliedToken.substring(8);
+        boolean isValid = token.equalsSecure(userSuppliedTokenValue);
 
         if (!isValid) {
             throw new InvalidAccessTokenException();
@@ -133,7 +133,7 @@ public class AccessTokenService {
         }
 
         ACCESS_TOKEN_LOGGER.debug("[Access Token] Revoking access token with id: '{}' for user '{}' with revoked cause '{}'.", fetchedAccessToken.getId(), username, revokeCause);
-        fetchedAccessToken.revoke(username, revokeCause, timeProvider.currentTimestamp());
+        fetchedAccessToken.revoke(username, revokeCause, timeProvider.currentSqlTimestamp());
         accessTokenDao.saveOrUpdate(fetchedAccessToken);
 
         ACCESS_TOKEN_LOGGER.debug("[Access Token] Done revoking access token with id: '{}' for user '{}' with revoked cause '{}'.", fetchedAccessToken.getId(), username, revokeCause);
@@ -151,17 +151,17 @@ public class AccessTokenService {
 
     public void updateLastUsedCacheWith(AccessToken accessToken) {
         if (!securityService.isSecurityEnabled()) {
-            throw new UnsupportedOperationException("Security is disable. Updating cache is not allowed.");
+            throw new UnsupportedOperationException("Security is disabled. Updating cache is not allowed.");
         }
 
         synchronized (accessTokenIdToLastUsedTimestampCache) {
-            accessTokenIdToLastUsedTimestampCache.put(accessToken.getId(), timeProvider.currentTimestamp());
+            accessTokenIdToLastUsedTimestampCache.put(accessToken.getId(), timeProvider.currentSqlTimestamp());
         }
     }
 
     public void onTimer() {
         if (!securityService.isSecurityEnabled()) {
-            LOGGER.debug("Security is disable. Not updating `LastUsedTime` in DB.");
+            LOGGER.debug("Security is disabled. Not updating `LastUsedTime` in DB.");
             return;
         }
 

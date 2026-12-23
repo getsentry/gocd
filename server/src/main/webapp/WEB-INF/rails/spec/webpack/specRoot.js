@@ -16,7 +16,7 @@
 // This is the starting point for booting up jasmine
 
 import "core-js";
-import "regenerator-runtime/runtime";
+/* eslint-disable no-undef */
 
 function importAll(r) {
   r.keys().forEach(r);

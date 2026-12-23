@@ -18,6 +18,8 @@ package com.thoughtworks.go.server;
 import com.thoughtworks.go.util.SubprocessLogger;
 import com.thoughtworks.go.util.SystemEnvironment;
 import com.thoughtworks.go.util.validators.*;
+import org.jetbrains.annotations.TestOnly;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,12 +27,13 @@ import java.io.File;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public class GoServer {
     private static final Logger LOG = LoggerFactory.getLogger(GoServer.class);
 
     private final SystemEnvironment systemEnvironment;
-    private AppServer server;
+    private volatile AppServer server;
     protected SubprocessLogger subprocessLogger;
 
     public GoServer() {
@@ -42,17 +45,27 @@ public class GoServer {
         subprocessLogger = new SubprocessLogger();
     }
 
+    @TestOnly
     public void go() throws Exception {
+        go(() -> {});
+    }
+
+    public void go(Runnable onShutdown) throws Exception {
         Validation validation = validate();
         if (validation.isSuccessful()) {
-            subprocessLogger.registerAsExitHook("Following processes were alive at shutdown: ");
-            startServer();
+            startServer(onShutdown);
         } else {
             validation.logErrors();
         }
     }
 
+    public void startServer(Runnable onShutdown) throws Exception {
+        registerShutdownHook(new Thread(() -> stopOnJvmShutdown(onShutdown), "gocd-server-shutdown"));
+        startServer();
+    }
+
     protected void startServer() throws Exception {
+        LOG.info("GoCD server starting...");
         server = configureServer();
         server.start();
         if (!server.hasStarted()) {
@@ -66,7 +79,7 @@ public class GoServer {
 
     AppServer configureServer() throws Exception {
         Constructor<?> constructor = Class.forName(systemEnvironment.get(SystemEnvironment.APP_SERVER)).getConstructor(SystemEnvironment.class);
-        AppServer server = ((AppServer) constructor.newInstance(systemEnvironment));
+        AppServer server = (AppServer) constructor.newInstance(systemEnvironment);
         server.configure();
         logMessageIfUsingAddons();
         server.setSessionConfig();
@@ -76,15 +89,11 @@ public class GoServer {
     private void logMessageIfUsingAddons() {
         File addonsPath = new File(systemEnvironment.get(SystemEnvironment.ADDONS_PATH));
         if (addonsPath.exists() && addonsPath.canRead()) {
-            if (addonsPath.list().length > 0) {
+            if (Objects.requireNonNull(addonsPath.list()).length > 0) {
                 LOG.info("Looks like you are using GoCD addons: '{}'. Support for GoCD addons was removed in GoCD 20.6.0." +
                         "You no longer need a separate addon, the functionality supported by the addons is now part of GoCD core.", (Object) addonsPath.list());
             }
         }
-    }
-
-    public void stop() throws Exception {
-        server.stop();
     }
 
     Validation validate() {
@@ -103,7 +112,42 @@ public class GoServer {
         validators.add(FileValidator.configFileAlwaysOverwrite("cruise-config.xsd", systemEnvironment));
         validators.add(FileValidator.configFile("jetty.xml", systemEnvironment));
         validators.add(new JettyWorkDirValidator());
-        validators.add(FileValidator.configFile(systemEnvironment.get(systemEnvironment.GO_UPDATE_SERVER_PUBLIC_KEY_FILE_NAME), systemEnvironment));
         return validators;
+    }
+
+    @VisibleForTesting
+    void stop() throws Exception {
+        server.stop();
+    }
+
+    /**
+     * JVM shutdown hooks run concurrently, so logging is stopped from the same hook as the server, only once the server
+     * (and everything within it) has finished stopping and logging about it.
+     */
+    @VisibleForTesting
+    void stopOnJvmShutdown(Runnable afterShutdown) {
+        try {
+            stopServerQuietly();
+            subprocessLogger.logSubprocesses("Following processes were alive at shutdown: ");
+        } finally {
+            afterShutdown.run();
+        }
+    }
+
+    private void stopServerQuietly() {
+        try {
+            if (server != null) {
+                LOG.info("GoCD server stopping...");
+                server.stop();
+                LOG.info("GoCD server stopped.");
+            }
+        } catch (Exception e) {
+            LOG.error("Error while stopping GoCD server.", e);
+        }
+    }
+
+    @VisibleForTesting
+    protected void registerShutdownHook(Thread hook) {
+        Runtime.getRuntime().addShutdownHook(hook);
     }
 }

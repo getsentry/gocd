@@ -18,7 +18,6 @@ package com.thoughtworks.go.build
 
 import de.undercouch.gradle.tasks.download.Download
 import de.undercouch.gradle.tasks.download.VerifyAction
-import org.apache.commons.codec.digest.DigestUtils
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
@@ -38,10 +37,13 @@ class DownloadFile extends Download {
   boolean shouldDownload
 
   DownloadFile() {
+    retries(5)
+
+    def action = new VerifyAction(project.layout)
+
     doLast {
       if (shouldDownload && expectedChecksum != null) {
-        project.logger.info("Verifying checksum of ${dest}")
-        def action = new VerifyAction(project)
+        logger.info("Verifying checksum of ${dest}")
         action.checksum(expectedChecksum)
         action.algorithm('SHA-256')
         action.src(dest)
@@ -63,8 +65,8 @@ class DownloadFile extends Download {
 
     if (dest.exists()) {
       if (expectedChecksum != null) {
-        def actualChecksum = dest.withInputStream { is -> DigestUtils.sha256Hex(is) }
-        project.logger.info("Verifying checksum. Actual: ${actualChecksum}, expected: ${expectedChecksum}.")
+        def actualChecksum = dest.withInputStream { is -> TextUtils.sha256Hex(is) }
+        logger.info("Verifying checksum. Actual: ${actualChecksum}, expected: ${expectedChecksum}.")
         shouldDownload = actualChecksum != expectedChecksum
       } else {
         shouldDownload = false
@@ -72,10 +74,10 @@ class DownloadFile extends Download {
     }
 
     if (shouldDownload) {
-      project.logger.info("Attempting download of ${src} into ${dest}")
+      logger.info("Attempting download of ${src} into ${dest}")
       super.download()
     } else {
-      project.logger.info("Skipping download of ${src}")
+      logger.info("Skipping download of ${src}")
     }
   }
 }

@@ -1,6 +1,3 @@
-#encoding=UTF-8
-# First line specifies encoding, see https://wrapper.tanukisoftware.com/doc/english/props-directives.html
-
 # For a detailed description about setting various environment variables, see the page at
 # https://wrapper.tanukisoftware.com/doc/english/props-envvars.html
 
@@ -34,10 +31,8 @@
 #wrapper.java.additional.100=-Dcom.example.enabled=true
 #wrapper.java.additional.101=-Dcom.example.name=bob
 
-# If a property contains quotes, these can be stripped out, but this works only on Unix/Linux/macOS
-#wrapper.java.additional.103=-Dmyapp.data="../MyApp Home"
-#wrapper.java.additional.104.stripquotes=TRUE
-
 ###### System properties for GoCD agent ######
-# Set a memory limit of 1GB for the agent process. We recommend that you do not use more than half your system memory.
-#set.AGENT_STARTUP_ARGS=-Xms128m -Xmx1024m -Dsome.java.property=somevalue
+# Increase the default memory limit of 1GB for the agent process. Agents don't usually need a lot of memory, since
+# most work is done in forked processes. We recommend that you do not use more than half your system memory.
+#set.default.AGENT_STARTUP_ARGS_INTERNAL=%AGENT_STARTUP_ARGS% -Xmx1g -Dsome.java.property=somevalue
+#set.AGENT_STARTUP_ARGS=%AGENT_STARTUP_ARGS_INTERNAL%

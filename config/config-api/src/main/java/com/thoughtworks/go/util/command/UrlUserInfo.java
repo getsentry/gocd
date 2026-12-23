@@ -17,11 +17,13 @@ package com.thoughtworks.go.util.command;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Optional;
 
-import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import static org.apache.commons.lang3.StringUtils.*;
 
 public class UrlUserInfo {
-    private static final String MASKED_VALUE = "******";
+    static final String MASKED_VALUE = "******";
+
     private String username;
     private String password;
 
@@ -33,7 +35,7 @@ public class UrlUserInfo {
             final String[] parts = colonSeparatedCredentials.split(":", 2);
             this.username = parts[0];
             this.password = parts.length == 2 ? parts[1] : null;
-            this.possiblyToken = (parts.length == 1);
+            this.possiblyToken = parts.length == 1;
         }
     }
 
@@ -43,11 +45,19 @@ public class UrlUserInfo {
     }
 
     public static boolean hasUserInfo(String url) {
-        try {
-            return isNotBlank(new URI(url).getUserInfo());
-        } catch (URISyntaxException e) {
+        if (urlCannotHaveUserInfo(url)) {
             return false;
         }
+
+        try {
+            return isNotBlank(new URI(url).getUserInfo());
+        } catch (URISyntaxException ignore) {
+            return false;
+        }
+    }
+
+    static boolean urlCannotHaveUserInfo(String url) {
+        return url == null || !url.contains("@");
     }
 
     public String getUsername() {
@@ -56,6 +66,10 @@ public class UrlUserInfo {
 
     public String getPassword() {
         return password;
+    }
+
+    public boolean isPossiblyToken() {
+        return possiblyToken;
     }
 
     public String maskedUserInfo() {
@@ -88,5 +102,32 @@ public class UrlUserInfo {
             builder.append(":").append(this.password);
         }
         return builder.toString();
+    }
+
+    /**
+     * The user info exactly as written in a URL, i.e. still encoded, without requiring it to be a valid URI. Tools
+     * such as Git accept URLs with e.g. an unencoded "@" or "|" in a password, so everything before the last "@" in the
+     * authority is treated as user info.
+     */
+    record RawUserInfo(String scheme, String userInfo, String afterUserInfo) {
+        static Optional<RawUserInfo> from(String url) {
+            if (urlCannotHaveUserInfo(url)) {
+                return Optional.empty();
+            }
+            String afterScheme = substringAfter(url, "://");
+            int authorityEnd = indexOfAny(afterScheme, "/?#");
+            int userInfoEnd = afterScheme.lastIndexOf('@', (authorityEnd == -1 ? afterScheme.length() : authorityEnd) - 1);
+            return userInfoEnd <= 0
+                ? Optional.empty()
+                : Optional.of(new RawUserInfo(
+                    substringBefore(url, "://"),
+                    afterScheme.substring(0, userInfoEnd),
+                    afterScheme.substring(userInfoEnd + 1)
+            ));
+        }
+
+        String replacedWith(String userInfo) {
+            return scheme + "://" + userInfo + "@" + afterUserInfo;
+        }
     }
 }

@@ -15,10 +15,12 @@
  */
 package com.thoughtworks.go.server.security.userdetail;
 
-import com.google.common.collect.Sets;
 import com.thoughtworks.go.server.domain.Username;
+import com.thoughtworks.go.server.security.GoAuthority;
+import org.apache.commons.collections4.SetUtils;
 import org.springframework.security.core.GrantedAuthority;
 
+import java.util.Objects;
 import java.util.Set;
 
 public class GoUserPrincipal {
@@ -27,8 +29,12 @@ public class GoUserPrincipal {
     private final String displayName;
     private final Username username;
 
+    public static GoUserPrincipal forAgent(String uuid) {
+        return new GoUserPrincipal("_go_agent_" + uuid, "", GoAuthority.ROLE_AGENT.asAuthority());
+    }
+
     public GoUserPrincipal(String username, String displayName, GrantedAuthority... authorities) {
-        this(username, displayName, Sets.newHashSet(authorities));
+        this(username, displayName, SetUtils.hashSet(authorities));
     }
 
     public GoUserPrincipal(String username, String displayName, Set<GrantedAuthority> authorities) {
@@ -53,14 +59,23 @@ public class GoUserPrincipal {
         return displayName;
     }
 
+    public boolean isAnonymous() {
+        return username.isAnonymous();
+    }
+
+    public boolean isAgent() {
+        return authorities.contains(GoAuthority.ROLE_AGENT.asAuthority());
+    }
+
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof GoUserPrincipal that)) return false;
-
-        if (authorities != null ? !authorities.equals(that.authorities) : that.authorities != null) return false;
-        if (displayName != null ? !displayName.equals(that.displayName) : that.displayName != null) return false;
-        return username != null ? username.equals(that.username) : that.username == null;
+        if (this == o) {
+            return true;
+        }
+        return o instanceof GoUserPrincipal that &&
+            Objects.equals(authorities, that.authorities) &&
+            Objects.equals(displayName, that.displayName) &&
+            Objects.equals(username, that.username);
     }
 
     @Override

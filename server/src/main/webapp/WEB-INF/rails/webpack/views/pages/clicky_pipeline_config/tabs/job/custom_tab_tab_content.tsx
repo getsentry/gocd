@@ -26,8 +26,8 @@ import {HelpText, TextField} from "views/components/forms/input_fields";
 import * as Icons from "views/components/icons";
 import * as Tooltip from "views/components/tooltip";
 import {TooltipSize} from "views/components/tooltip";
-import {TabContent} from "views/pages/clicky_pipeline_config/tabs/tab_content";
 import {PipelineConfigRouteParams} from "views/pages/clicky_pipeline_config/tab_handler";
+import {TabContent} from "views/pages/clicky_pipeline_config/tabs/tab_content";
 import styles from "./custom_tabs.scss";
 
 export class CustomTabTabContent extends TabContent<Job> {
@@ -117,6 +117,6 @@ export class CustomTabTabContent extends TabContent<Job> {
   }
 
   private removeEntity(entityToRemove: Tab, collection: Tabs) {
-    _.remove(collection, (t) => t.name() === entityToRemove.name() && t.path() === entityToRemove.path());
+    _.remove(collection as Tab[], (t) => t.name() === entityToRemove.name() && t.path() === entityToRemove.path());
   }
 }

@@ -19,7 +19,6 @@ package com.thoughtworks.go.server.database.pg;
 import com.thoughtworks.go.server.database.BackupProcessor;
 import com.thoughtworks.go.server.database.DbProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.tools.ant.types.Commandline;
 import org.postgresql.Driver;
 import org.zeroturnaround.exec.ProcessExecutor;
 import org.zeroturnaround.exec.ProcessInitException;
@@ -28,9 +27,9 @@ import org.zeroturnaround.exec.stream.slf4j.Slf4jStream;
 
 import javax.sql.DataSource;
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
-
-import static org.apache.commons.lang3.StringUtils.isNotBlank;
+import java.util.concurrent.TimeoutException;
 
 @Slf4j
 public class PostgresqlBackupProcessor implements BackupProcessor {
@@ -38,7 +37,7 @@ public class PostgresqlBackupProcessor implements BackupProcessor {
     private static final String COMMAND = "pg_dump";
 
     @Override
-    public void backup(File targetDir, DataSource dataSource, DbProperties dbProperties) throws Exception {
+    public void backup(File targetDir, DataSource dataSource, DbProperties dbProperties) {
         try {
             ProcessResult processResult = createProcessExecutor(targetDir, dbProperties).execute();
 
@@ -49,12 +48,14 @@ public class PostgresqlBackupProcessor implements BackupProcessor {
             }
         } catch (ProcessInitException e) {
             throwBackupError(COMMAND, e.getErrorCode(), e.getCause());
+        } catch (IOException | InterruptedException | TimeoutException e) {
+            throwBackupError(COMMAND, e);
         }
     }
 
     @Override
     public boolean accepts(String url) {
-        return isNotBlank(url) && url.startsWith("jdbc:postgresql:");
+        return url != null && url.startsWith("jdbc:postgresql:");
     }
 
     ProcessExecutor createProcessExecutor(File targetDir, DbProperties dbProperties) {
@@ -62,7 +63,7 @@ public class PostgresqlBackupProcessor implements BackupProcessor {
         Properties pgProperties = Driver.parseURL(dbProperties.url(), connectionProperties);
 
         Map<String, String> env = new LinkedHashMap<>();
-        if (isNotBlank(dbProperties.password())) {
+        if (!dbProperties.password().isBlank()) {
             env.put("PGPASSWORD", dbProperties.password());
         }
 
@@ -76,13 +77,13 @@ public class PostgresqlBackupProcessor implements BackupProcessor {
         argv.add("--host=" + pgProperties.getProperty("PGHOST"));
         argv.add("--port=" + pgProperties.getProperty("PGPORT"));
         argv.add("--dbname=" + dbName);
-        if (isNotBlank(dbProperties.user())) {
+        if (!dbProperties.user().isBlank()) {
             argv.add("--username=" + dbProperties.user());
         }
         argv.add("--no-password");
         // append any user specified args for pg_dump
-        if (isNotBlank(dbProperties.extraBackupCommandArgs())) {
-            Collections.addAll(argv, Commandline.translateCommandline(dbProperties.extraBackupCommandArgs()));
+        if (!dbProperties.extraBackupCommandArgs().isBlank()) {
+            Collections.addAll(argv, dbProperties.extraBackupCommandArgsAsArray());
         }
         argv.add("--file=" + new File(targetDir, "db." + dbName));
         ProcessExecutor processExecutor = new ProcessExecutor();
@@ -92,4 +93,5 @@ public class PostgresqlBackupProcessor implements BackupProcessor {
         processExecutor.command(argv);
         return processExecutor;
     }
+
 }

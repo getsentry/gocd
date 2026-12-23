@@ -15,16 +15,17 @@
  */
 package com.thoughtworks.go.agent.launcher;
 
-import org.apache.commons.io.FileUtils;
+import com.thoughtworks.go.util.FileUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
-public class Lockfile implements Runnable {
+public class Lockfile {
     private static final Logger LOG = LoggerFactory.getLogger(Lockfile.class);
 
     static final String TOUCH_FREQUENCY_PROPERTY = "lockfile.touch.frequency.millis";
@@ -33,12 +34,13 @@ public class Lockfile implements Runnable {
     private static final long DEFAULT_TOUCH_FREQUENCY_MILLIS = TimeUnit.MINUTES.toMillis(5);
     private static final Duration DEFAULT_LOCK_FILE_TIMEOUT = Duration.ofMinutes(10);
     private static final long DEFAULT_SLEEP_TIME_FOR_LAST_MODIFIED_CHECK_MILLIS = TimeUnit.SECONDS.toMillis(10);
+    private static final ThreadFactory THREAD_FACTORY = Thread.ofVirtual().name("LockFileTouchLoop-", 1).factory();
 
     private final File lockFile;
     private final long touchFrequencyMillis;
     private final long sleepTimeBeforeLastModifiedCheckMillis;
 
-    private Thread touchLoop;
+    private volatile Thread touchLoop;
     private volatile boolean keepRunning;
 
     public Lockfile(File filename) {
@@ -78,22 +80,25 @@ public class Lockfile implements Runnable {
         }
     }
 
-    void setHooks() throws IOException {
+    void createLock() throws IOException {
         touch();
-        spawnTouchLoop();
+        spawnTouchLoopIfNecessary();
     }
 
     void touch() throws IOException {
-        FileUtils.touch(lockFile);
+        FileUtil.touch(lockFile);
     }
 
-    synchronized void spawnTouchLoop() {
+    void spawnTouchLoopIfNecessary() {
         if (touchLoop == null) {
-            keepRunning = true;
-            touchLoop = new Thread(this);
-            touchLoop.setName("TouchLoop" + touchLoop.getName());
-            touchLoop.setDaemon(true);
-            touchLoop.start();
+            synchronized (this) {
+                if (touchLoop != null) {
+                    return;
+                }
+                keepRunning = true;
+                touchLoop = THREAD_FACTORY.newThread(this::touchPeriodically);
+                touchLoop.start();
+            }
         }
     }
 
@@ -102,8 +107,7 @@ public class Lockfile implements Runnable {
         return "<Lockfile: " + lockFile.getAbsolutePath() + ">";
     }
 
-    @Override
-    public void run() {
+    private void touchPeriodically() {
         LOG.info("Using lock file: {}", lockFile.getAbsolutePath());
         do {
             try {
@@ -150,29 +154,27 @@ public class Lockfile implements Runnable {
     private void waitForTouchLoopThread() {
         try {
             if (touchLoop != null) {
-                touchLoop.join(TimeUnit.SECONDS.toMillis(10));
+                touchLoop.join(Duration.ofSeconds(10));
             }
         } catch (InterruptedException ignore) {
+            Thread.currentThread().interrupt();
         }
     }
 
     public boolean tryLock() {
         if (exists()) {
             String alreadyRunningMsg = "Already running agent launcher in this folder.";
-            System.out.println(alreadyRunningMsg);
             LOG.error(alreadyRunningMsg);
             return false;
         }
 
         try {
-            setHooks();
+            createLock();
             return true;
         } catch (IOException e) {
             String lockFileFailMsg = "Unable to lock file (" + lockFile.getAbsolutePath() + ")";
-            System.err.println(lockFileFailMsg);
             LOG.error(lockFileFailMsg, e);
             return false;
         }
     }
-
 }

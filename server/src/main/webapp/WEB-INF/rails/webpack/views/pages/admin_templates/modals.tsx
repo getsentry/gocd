@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import {caseInsensitiveCompare} from "helpers/string-plus";
 import _ from "lodash";
 import m from "mithril";
 import Stream from "mithril/stream";
@@ -54,9 +55,7 @@ export class CreateTemplateModal extends Modal {
     this.template                = new ModelWithNameIdentifierValidator();
     this.basedOnPipelineCheckbox = Stream<boolean>(false);
     this.selectedPipeline        = Stream<string>();
-    this.pipelines               = pipelineStructure.getAllConfigPipelinesNotUsingTemplates().sort((a, b) => {
-      return a.toLowerCase().localeCompare(b.toLowerCase());
-    });
+    this.pipelines               = pipelineStructure.getAllConfigPipelinesNotUsingTemplates().sort(caseInsensitiveCompare);
   }
 
   body() {
@@ -87,7 +86,7 @@ export class CreateTemplateModal extends Modal {
   }
 
   title(): string {
-    return "Create a new template";
+    return "Create template";
   }
 
   private create() {

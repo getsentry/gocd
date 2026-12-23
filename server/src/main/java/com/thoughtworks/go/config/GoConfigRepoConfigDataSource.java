@@ -36,12 +36,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-
-import static java.util.Collections.synchronizedSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Parses partial configurations and exposes latest configurations as soon as possible.
@@ -53,10 +51,9 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
     private final GoConfigPluginService configPluginService;
     private final GoConfigWatchList configWatchList;
     private final ConfigReposMaterialParseResultManager configReposMaterialParseResultManager;
-    private final GoConfigService goConfigService;
 
-    private final List<PartialConfigUpdateCompletedListener> listeners = new ArrayList<>();
-    private final Set<ConfigRepoConfig> modifiedConfigRepoConfigsAwaitingParse = synchronizedSet(new HashSet<>());
+    private final List<PartialConfigUpdateCompletedListener> listeners = new CopyOnWriteArrayList<>();
+    private final Set<ConfigRepoConfig> modifiedConfigRepoConfigsAwaitingParse = ConcurrentHashMap.newKeySet();
 
     @Autowired
     public GoConfigRepoConfigDataSource(GoConfigWatchList configWatchList, GoConfigPluginService configPluginService,
@@ -66,16 +63,15 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
         this.configPluginService = configPluginService;
         this.serverHealthService = healthService;
         this.configWatchList = configWatchList;
-        this.goConfigService = goConfigService;
 
         this.configWatchList.registerListener(this);
-        this.goConfigService.register(new EntityConfigChangedListener<ConfigRepoConfig>() {
+        goConfigService.register(new EntityConfigChangedListener<ConfigRepoConfig>() {
             @Override
             public void onEntityConfigChange(ConfigRepoConfig entity) {
                 onConfigRepoConfigChange(entity);
             }
         });
-        configReposMaterialParseResultManager.attachConfigUpdateListeners(this.goConfigService);
+        configReposMaterialParseResultManager.attachConfigUpdateListeners(goConfigService);
     }
 
     public boolean hasListener(PartialConfigUpdateCompletedListener listener) {
@@ -89,8 +85,9 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
     @TestOnly
     public boolean latestParseHasFailedForMaterial(MaterialConfig material) {
         PartialConfigParseResult result = getLastParseResult(material);
-        if (result == null)
+        if (result == null) {
             return false;
+        }
         return !result.isSuccessful();
     }
 
@@ -100,10 +97,12 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
 
     public PartialConfig latestPartialConfigForMaterial(MaterialConfig material) throws Exception {
         PartialConfigParseResult result = getLastParseResult(material);
-        if (result == null)
+        if (result == null) {
             return null;
-        if (!result.isSuccessful())
+        }
+        if (!result.isSuccessful()) {
             throw result.getLastFailure();
+        }
 
         return result.lastGoodPartialConfig();
     }
@@ -159,17 +158,17 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
                 //TODO put modifications and previous partial config in context
                 // the context is just a helper for plugin.
                 PartialConfigLoadContext context = new LoadContext(repoConfig);
-                PartialConfig newPart = plugin.load(folder, context);
-                if (newPart == null) {
+                PartialConfig incoming = plugin.load(folder, context);
+                if (incoming == null) {
                     LOGGER.warn("Parsed configuration material {} by {} is null", material.getDisplayName(), plugin.displayName());
-                    newPart = new PartialConfig();
+                    incoming = new PartialConfig();
                 }
 
-                newPart.setOrigins(new RepoConfigOrigin(repoConfig, modification.getRevision()));
-                this.configReposMaterialParseResultManager.parseSuccess(fingerprint, modification, newPart);
+                incoming.setOrigins(new RepoConfigOrigin(repoConfig, modification.getRevision()));
+                this.configReposMaterialParseResultManager.parseSuccess(fingerprint, modification, incoming);
 
                 // it is the responsibility of the success listeners to clear the ServerHealthState
-                notifySuccessListeners(repoConfig, newPart);
+                notifySuccessListeners(repoConfig, incoming);
             } catch (Exception ex) {
                 this.configReposMaterialParseResultManager.parseFailed(fingerprint, modification, ex);
                 LOGGER.error("Failed to parse configuration material {} by {}", material.getDisplayName(), plugin.displayName(), ex);
@@ -215,13 +214,14 @@ public class GoConfigRepoConfigDataSource implements ChangedRepoConfigWatchListL
 
     public String getRevisionAtLastAttempt(MaterialConfig material) {
         PartialConfigParseResult result = getLastParseResult(material);
-        if (result == null || result.getLatestParsedModification() == null)
+        if (result == null || result.getLatestParsedModification() == null) {
             return null;
+        }
 
         return result.getLatestParsedModification().getRevision();
     }
 
-    private class LoadContext implements PartialConfigLoadContext {
+    private static class LoadContext implements PartialConfigLoadContext {
         private final ConfigRepoConfig repoConfig;
 
         public LoadContext(ConfigRepoConfig repoConfig) {

@@ -92,7 +92,7 @@ export class ShowModificationsModal extends Modal {
       {header}
       <div class={styles.modificationWrapper}>
         {this.modifications().map((mod, index) => {
-          const details = MaterialWidget.showModificationDetails(mod);
+          const details = MaterialWidget.showModificationDetails(mod, this.material.type());
           ShowModificationsModal.updateWithVsmLink(details, mod, this.material.fingerprint());
           const username = details.get("Username");
           return <div data-test-id={`mod-${index}`} class={styles.modification}>
@@ -170,12 +170,14 @@ class PaginationWidget extends MithrilViewComponent<PaginationAttrs> {
     const hasNextPage     = vnode.attrs.nextLink !== undefined;
     const onPreviousClick = (e: MouseEvent) => {
       e.stopPropagation();
+      e.preventDefault(); // don't follow the `#` href
       if (hasPreviousPage) {
         vnode.attrs.onPageChange(vnode.attrs.previousLink!);
       }
     };
     const onNextClick     = (e: MouseEvent) => {
       e.stopPropagation();
+      e.preventDefault(); // don't follow the `#` href
       if (hasNextPage) {
         vnode.attrs.onPageChange(vnode.attrs.nextLink!);
       }

@@ -54,11 +54,11 @@ public class DependencyMaterialUpdateNotifier implements StageStatusListener, Co
     private final GoConfigService goConfigService;
     private final MaterialConfigConverter materialConfigConverter;
     private final MaterialUpdateService materialUpdateService;
-    private ServerHealthService serverHealthService;
-    private boolean skipUpdate = false;
+    private final ServerHealthService serverHealthService;
 
+    private final Set<Material> retryQueue = Collections.synchronizedSet(new HashSet<>());
     private volatile Map<String, Material> dependencyMaterials;
-    private Set<Material> retryQueue = Collections.synchronizedSet(new HashSet<>());
+    private boolean skipUpdate = false;
 
     @Autowired
     public DependencyMaterialUpdateNotifier(GoConfigService goConfigService, MaterialConfigConverter materialConfigConverter,
@@ -78,11 +78,6 @@ public class DependencyMaterialUpdateNotifier implements StageStatusListener, Co
         materialUpdateService.registerMaterialUpdateCompleteListener(this);
 
         updateMaterialsOnInitialization();
-    }
-
-    @Override
-    public void startDaemon() {
-
     }
 
     @Override
@@ -133,7 +128,9 @@ public class DependencyMaterialUpdateNotifier implements StageStatusListener, Co
     }
 
     private void updateMaterial(Material material) {
-        if (skipUpdate) return;
+        if (skipUpdate) {
+            return;
+        }
 
         try {
             if (!materialUpdateService.updateMaterial(material)) {
@@ -161,8 +158,8 @@ public class DependencyMaterialUpdateNotifier implements StageStatusListener, Co
 
         Collection<Material> newMaterials = CollectionUtils.subtract(materialsAfterConfigChange, materialsBeforeConfigChange);
 
-        for (Object material : newMaterials) {
-            updateMaterial((Material) material);
+        for (Material material : newMaterials) {
+            updateMaterial(material);
         }
     }
 

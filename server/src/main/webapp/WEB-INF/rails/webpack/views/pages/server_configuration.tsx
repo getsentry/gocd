@@ -18,17 +18,17 @@ import {JsonUtils} from "helpers/json_utils";
 import m from "mithril";
 import Stream from "mithril/stream";
 import {
-  ArtifactConfigCRUD,
-  JobTimeoutManagementCRUD,
-  MailServerCrud,
-  ServerManagementCRUD
-} from "models/server-configuration/server_configuartion_crud";
-import {
   ArtifactConfig,
   DefaultJobTimeout,
   MailServer,
   SiteUrls
 } from "models/server-configuration/server_configuration";
+import {
+  ArtifactConfigCRUD,
+  JobTimeoutManagementCRUD,
+  MailServerCrud,
+  ServerManagementCRUD
+} from "models/server-configuration/server_configuration_crud";
 import {
   ArtifactConfigVM,
   DefaultJobTimeoutVM,
@@ -244,12 +244,12 @@ export class ServerConfigurationPage extends Page<null, State> {
                     results[0].do((successResponse) => {
                       this.pageState = PageState.OK;
                       vnode.state.siteUrlsVM().sync(successResponse.body.object, successResponse.body.etag);
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
 
                     results[1].do((successResponse) => {
                       this.pageState = PageState.OK;
                       vnode.state.artifactConfigVM().sync(successResponse.body.object, successResponse.body.etag);
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
 
                     if (results[2].getStatusCode() === 404) {
                       this.pageState = PageState.OK;
@@ -260,13 +260,13 @@ export class ServerConfigurationPage extends Page<null, State> {
                         this.pageState = PageState.OK;
                         vnode.state.mailServerVM().sync(successResponse.body);
                         vnode.state.mailServerVM().canDeleteMailServer(true);
-                      }, () => this.setErrorState());
+                      }, this.setErrorState);
                     }
 
                     results[3].do((successResponse) => {
                       this.pageState = PageState.OK;
                       vnode.state.defaultJobTimeoutVM().sync(successResponse.body);
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
                   });
   }
 }

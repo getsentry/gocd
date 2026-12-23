@@ -22,8 +22,6 @@ import com.thoughtworks.go.domain.AgentStatus;
 import com.thoughtworks.go.domain.DiskSpace;
 import com.thoughtworks.go.remote.AgentIdentifier;
 import org.apache.commons.lang3.builder.ToStringBuilder;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.Serializable;
@@ -34,13 +32,10 @@ import static com.thoughtworks.go.domain.AgentRuntimeStatus.Building;
 import static com.thoughtworks.go.domain.AgentRuntimeStatus.Cancelled;
 import static com.thoughtworks.go.domain.AgentStatus.Pending;
 import static com.thoughtworks.go.server.service.AgentBuildingInfo.NOT_BUILDING;
-import static com.thoughtworks.go.util.SystemUtil.isLocalIpAddress;
 import static java.lang.String.format;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 
 public class AgentRuntimeInfo implements Serializable {
-    private static final Logger LOGGER = LoggerFactory.getLogger(AgentRuntimeInfo.class);
-
     @Expose
     private AgentIdentifier identifier;
     @Expose
@@ -83,12 +78,7 @@ public class AgentRuntimeInfo implements Serializable {
             throw new RuntimeException("Agent should not register without installation path.");
         }
 
-        AgentStatus status = Pending;
-        if (isLocalIpAddress(agent.getIpaddress()) || registeredAlready) {
-            status = AgentStatus.Idle;
-        }
-
-        AgentRuntimeStatus runtimeStatus = status.getRuntimeStatus();
+        AgentRuntimeStatus runtimeStatus = (registeredAlready ? AgentStatus.Idle : Pending).getRuntimeStatus();
         AgentIdentifier identifier = agent.getAgentIdentifier();
         AgentRuntimeInfo runtimeInfo = new AgentRuntimeInfo(identifier, runtimeStatus, location, null);
         runtimeInfo.setUsableSpace(freeDiskSpace);
@@ -132,18 +122,22 @@ public class AgentRuntimeInfo implements Serializable {
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
         AgentRuntimeInfo that = (AgentRuntimeInfo) o;
         return Objects.equals(identifier, that.identifier) &&
-                runtimeStatus == that.runtimeStatus &&
-                Objects.equals(buildingInfo, that.buildingInfo) &&
-                Objects.equals(location, that.location) &&
-                Objects.equals(usableSpace, that.usableSpace) &&
-                Objects.equals(operatingSystemName, that.operatingSystemName) &&
-                Objects.equals(agentBootstrapperVersion, that.agentBootstrapperVersion) &&
-                Objects.equals(agentVersion, that.agentVersion) &&
-                Objects.equals(cookie, that.cookie);
+            runtimeStatus == that.runtimeStatus &&
+            Objects.equals(buildingInfo, that.buildingInfo) &&
+            Objects.equals(location, that.location) &&
+            Objects.equals(usableSpace, that.usableSpace) &&
+            Objects.equals(operatingSystemName, that.operatingSystemName) &&
+            Objects.equals(agentBootstrapperVersion, that.agentBootstrapperVersion) &&
+            Objects.equals(agentVersion, that.agentVersion) &&
+            Objects.equals(cookie, that.cookie);
     }
 
     @Override
@@ -164,7 +158,7 @@ public class AgentRuntimeInfo implements Serializable {
         return new Agent(getUUId(), identifier.getHostName(), identifier.getIpAddress());
     }
 
-    public String getIpAdress() {
+    public String getIpAddress() {
         return identifier.getIpAddress();
     }
 
@@ -217,11 +211,7 @@ public class AgentRuntimeInfo implements Serializable {
     }
 
     public static long usableSpace(String currentWorkingDir) {
-        File file = new File(currentWorkingDir, "pipelines");
-        if (!file.exists()) {
-            LOGGER.warn("the [{}] should be created when agent starts up, but it seems missing at the moment. Cruise should be able to automatically create it later", file.getAbsolutePath());
-        }
-        return file.getUsableSpace();
+        return new File(currentWorkingDir, "pipelines").getUsableSpace();
     }
 
     public Long getUsableSpace() {
@@ -237,18 +227,15 @@ public class AgentRuntimeInfo implements Serializable {
     }
 
     public boolean isLowDiskSpace(long limit) {
-        if (usableSpace == null) {
-            return false;
-        }
-        return usableSpace < limit;
+        return usableSpace != null && usableSpace < limit;
     }
 
     public String agentInfoDebugString() {
-        return format("Agent [%s, %s, %s, %s]", getHostName(), getIpAdress(), getUUId(), cookie);
+        return format("Agent [%s, %s, %s, %s]", getHostName(), getIpAddress(), getUUId(), cookie);
     }
 
     public String agentInfoForDisplay() {
-        return format("Agent located at [%s, %s, %s]", getHostName(), getIpAdress(), getLocation());
+        return format("Agent located at [%s, %s, %s]", getHostName(), getIpAddress(), getLocation());
     }
 
     public String getOperatingSystem() {

@@ -45,7 +45,6 @@
       <property name="url"/>
       <property name="username"/>
       <property name="branch"/>
-      <property name="submoduleFolder"/>
     </subclass>
 
     <subclass name="com.thoughtworks.go.domain.materials.perforce.P4MaterialInstance" discriminator-value="P4Material">
@@ -69,9 +68,6 @@
       <property name="domain"/>
     </subclass>
 
-    <subclass name="com.thoughtworks.go.domain.materials.TestingMaterialInstance" discriminator-value="TestingMaterial">
-      <property name="url"/>
-    </subclass>
     <subclass name="com.thoughtworks.go.domain.materials.packagematerial.PackageMaterialInstance"
               discriminator-value="PackageMaterialInstance">
       <property name="configuration"/>

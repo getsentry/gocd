@@ -17,6 +17,13 @@
 package com.thoughtworks.go.build
 
 class InstallerTypeServer implements InstallerType {
+  static instance = new InstallerTypeServer()
+
+  @Override
+  String getName() {
+    'server'
+  }
+
   @Override
   String getBaseName() {
     'go-server'
@@ -43,16 +50,20 @@ class InstallerTypeServer implements InstallerType {
   }
 
   @Override
-  List<String> getJvmModuleOpensArgs() {
+  List<String> getJvmInternalAccessArgs() {
     [
-      '--add-opens=java.base/java.lang=ALL-UNNAMED', // Required for Hibernate 3.6/Javassist proxyinh, ConsoleResult exception smudging, GoConfigGraphWalker (at minimum, may be used for other things)
+      '--add-opens=java.base/java.lang=ALL-UNNAMED', // Required for Hibernate 3.6/Javassist proxying, ConsoleResult exception smudging, GoConfigGraphWalker (at minimum, may be used for other things)
       '--add-opens=java.base/java.util=ALL-UNNAMED', // Required at least for cloning GoConfig subclasses of java.util classes :(
+      '--enable-native-access=ALL-UNNAMED',          // JDK 25+: Needed by com.kenai.jffi.internal.StubLoader at least
+      '--sun-misc-unsafe-memory-access=allow',       // JDK 25+: sun.misc.Unsafe needed by object cloning and probably others
+      '-XX:+UseCompactObjectHeaders',                // JDK 25+: Reduce memory usage where possible
+      '-XX:+IgnoreUnrecognizedVMOptions',            // JDK <25: Allow use of --sun-misc-unsafe-memory-access and CompactObjectHeaders on older JVMs without errors
     ]
   }
 
   @Override
   List<String> getJvmArgs() {
-    getJvmModuleOpensArgs() + [
+    getJvmInternalAccessArgs() + [
       '-Xms512m',
       '-Xmx1024m',
       '-XX:MaxMetaspaceSize=400m',
@@ -62,11 +73,17 @@ class InstallerTypeServer implements InstallerType {
   }
 
   @Override
+  InstallerLayout getLinuxPackageLayout() {
+    InstallerLayout.linuxPackageLayout(baseName).tap { configDir = '/etc/go' }
+  }
+
+  @Override
   List<String> getLinuxJvmArgs() {
+    def layout = linuxPackageLayout
     [
-      '-Dgocd.server.log.dir=/var/log/go-server',
-      '-Dcruise.config.dir=/etc/go',
-      '-Dcruise.config.file=/etc/go/cruise-config.xml',
+      "-Dgocd.server.log.dir=${layout.logDir}",
+      "-Dcruise.config.dir=${layout.configDir}",
+      "-Dcruise.config.file=${layout.configDir}/cruise-config.xml",
     ]
   }
 
@@ -76,24 +93,23 @@ class InstallerTypeServer implements InstallerType {
   }
 
   @Override
-  Map<String, Object> getDirectories() {
+  Map<String, Permission> getLinuxDirectoryPerms() {
     [
-      '/usr/share/doc/go-server'           : [mode: 0755, owner: 'root', group: 'root', ownedByPackage: true],
-      '/usr/share/go-server/wrapper-config': [mode: 0750, owner: 'root', group: 'go', ownedByPackage: true],
-      '/var/lib/go-server'                 : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
-      '/var/lib/go-server/run'             : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
-      '/var/log/go-server'                 : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
-      '/var/run/go-server'                 : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
-      '/etc/go'                            : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
-      '/var/go'                            : [mode: 0750, owner: 'go', group: 'go', ownedByPackage: true],
+      (linuxPackageLayout.docsDir)                       : perm(mode: 0755, owner: 'root', group: 'root'),
+      (linuxPackageLayout.installDir + '/wrapper-config'): perm(mode: 0750, owner: 'root', group: 'go'),
+      (linuxPackageLayout.workingDir)                    : perm(mode: 0750, owner: 'go',   group: 'go'),
+      (linuxPackageLayout.workingDir + '/run')           : perm(mode: 0750, owner: 'go',   group: 'go'),
+      (linuxPackageLayout.logDir)                        : perm(mode: 0750, owner: 'go',   group: 'go'),
+      (linuxPackageLayout.configDir)                     : perm(mode: 0750, owner: 'go',   group: 'go'),
+      (linuxPackageLayout.dataDir)                       : perm(mode: 0750, owner: 'go',   group: 'go'),
     ]
   }
 
   @Override
-  Map<String, Object> getConfigFiles() {
+  Map<String, Permission> getLinuxConfigFilePerms() {
     [
-      '/usr/share/go-server/wrapper-config/wrapper.conf'           : [mode: 0640, owner: 'root', group: 'go', ownedByPackage: true, confFile: true],
-      '/usr/share/go-server/wrapper-config/wrapper-properties.conf': [mode: 0640, owner: 'root', group: 'go', ownedByPackage: true, confFile: true],
+      (linuxPackageLayout.installDir + '/wrapper-config/wrapper.conf')           : perm(mode: 0640, owner: 'root', group: 'go'),
+      (linuxPackageLayout.installDir + '/wrapper-config/wrapper-properties.conf'): perm(mode: 0640, owner: 'root', group: 'go'),
     ]
   }
 

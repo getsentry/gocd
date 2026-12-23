@@ -15,49 +15,49 @@
  */
 package com.thoughtworks.go.domain;
 
-import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.thoughtworks.go.config.ArtifactTypeConfig;
 import com.thoughtworks.go.config.ArtifactTypeConfigs;
 import com.thoughtworks.go.config.BuiltinArtifactConfig;
 import com.thoughtworks.go.config.PluggableArtifactConfig;
 import com.thoughtworks.go.util.FileUtil;
+import com.thoughtworks.go.util.FilenameUtil;
+import com.thoughtworks.go.util.json.JsonHelper;
 import com.thoughtworks.go.work.GoPublisher;
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.tools.ant.types.selectors.SelectorUtils;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.text.MessageFormat;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Collectors;
 
-import static com.thoughtworks.go.util.FileUtil.subtractPath;
-import static org.apache.commons.lang3.StringUtils.removeStart;
+import static org.apache.commons.io.FilenameUtils.separatorsToUnix;
+import static org.apache.commons.lang3.Strings.CS;
 
 public class ArtifactPlan extends PersistentObject {
     private static final Logger LOG = LoggerFactory.getLogger(ArtifactPlan.class);
-    public static final Gson GSON = new Gson();
+    private static final String MERGED_TEST_RESULT_FOLDER = "result";
+
+    protected final List<ArtifactPlan> testArtifactPlansForMerging = new ArrayList<>();
+
     private long buildId;
     private ArtifactPlanType artifactPlanType;
     private String src;
     private String dest;
     private String pluggableArtifactConfigJson;
-    private static final String MERGED_TEST_RESULT_FOLDER = "result";
-    protected final List<ArtifactPlan> testArtifactPlansForMerging = new ArrayList<>();
 
     public ArtifactPlan() {
     }
 
     public ArtifactPlan(ArtifactTypeConfig artifactTypeConfig) {
         this.artifactPlanType = ArtifactPlanType.fromArtifactType(artifactTypeConfig.getArtifactType());
-        if (artifactTypeConfig instanceof PluggableArtifactConfig) {
-            this.pluggableArtifactConfigJson = ((PluggableArtifactConfig) artifactTypeConfig).toJSON();
+        if (artifactTypeConfig instanceof PluggableArtifactConfig pluggableArtifactConfig) {
+            this.pluggableArtifactConfigJson = pluggableArtifactConfig.toJSON();
         } else {
             BuiltinArtifactConfig buildArtifactConfig = (BuiltinArtifactConfig) artifactTypeConfig;
             setSrc(buildArtifactConfig.getSource());
@@ -65,9 +65,10 @@ public class ArtifactPlan extends PersistentObject {
         }
     }
 
-    public ArtifactPlan(ArtifactPlan artifactPlan) {
+    public ArtifactPlan(long buildId, ArtifactPlan artifactPlan) {
         this(artifactPlan.artifactPlanType, artifactPlan.src, artifactPlan.dest);
         this.pluggableArtifactConfigJson = artifactPlan.pluggableArtifactConfigJson;
+        this.buildId = buildId;
     }
 
     public ArtifactPlan(ArtifactPlanType artifactType, String src, String dest) {
@@ -90,11 +91,11 @@ public class ArtifactPlan extends PersistentObject {
     }
 
     public String getSrc() {
-        return FilenameUtils.separatorsToUnix(src);
+        return separatorsToUnix(src);
     }
 
     public String getDest() {
-        return FilenameUtils.separatorsToUnix(dest);
+        return separatorsToUnix(dest);
     }
 
     public void setBuildId(long buildId) {
@@ -106,73 +107,72 @@ public class ArtifactPlan extends PersistentObject {
     }
 
     public void setSrc(String src) {
-        this.src = StringUtils.trim(src);
+        this.src = src == null ? null : src.trim();
     }
 
     public void setDest(String dest) {
-        this.dest = StringUtils.trim(dest);
+        this.dest = dest == null ? null : dest.trim();
     }
 
     public void printArtifactInfo(StringBuilder builder) {
-        if (artifactPlanType == ArtifactPlanType.file || artifactPlanType == ArtifactPlanType.unit) {
-            builder.append('[').append(getSrc()).append(']');
-        } else {
-            builder.append('[').append(getPluggableArtifactConfiguration().get("id")).append(']');
+        builder.append('[');
+        switch (artifactPlanType) {
+            case file, unit -> builder.append(getSrc());
+            case external -> builder.append(getPluggableArtifactConfiguration().get("id"));
         }
+        builder.append(']');
     }
 
     public void publishBuiltInArtifacts(GoPublisher publisher, final File rootPath) {
         switch (artifactPlanType) {
-            case unit:
-                publishTestArtifact(publisher, rootPath);
-                break;
-            case file:
-                publishBuildArtifact(publisher, rootPath);
-                break;
+            case unit -> publishTestArtifact(publisher, rootPath);
+            case file -> publishBuildArtifact(publisher, rootPath);
         }
     }
 
     private void publishBuildArtifact(GoPublisher publisher, File rootPath) {
-        File[] files = getArtifactFiles(rootPath, ArtifactPlan.this);
-        if (files.length == 0) {
+        List<File> files = getArtifactFiles(rootPath);
+        if (files.isEmpty()) {
             String message = "The rule [" + getSrc() + "] cannot match any resource under [" + rootPath + "]";
             publisher.taggedConsumeLineWithPrefix(GoPublisher.PUBLISH_ERR, message);
             throw new RuntimeException(message);
         }
-        uploadArtifactFile(publisher, rootPath, getSrc(), getDest(), files);
+        uploadArtifactFiles(publisher, rootPath, files);
     }
 
     private void publishTestArtifact(GoPublisher goPublisher, File rootPath) {
         mergeAndUploadTestResult(goPublisher, uploadTestResults(goPublisher, rootPath));
     }
 
-    public List<File> uploadTestResults(GoPublisher publisher, File rootPath) {
-        List<File> allFiles = new ArrayList<>();
-        for (ArtifactPlan artifactPlan : testArtifactPlansForMerging) {
-            File[] files = getArtifactFiles(rootPath, artifactPlan);
-            if (files.length > 0) {
-                allFiles.addAll(uploadArtifactFile(publisher, rootPath, artifactPlan.getSrc(), artifactPlan.getDest(), files));
-            } else {
-                final String message = MessageFormat.format("The directory {0} specified as a test artifact was not found."
-                        + " Please check your configuration", FilenameUtils.separatorsToUnix(artifactPlan.getSource(rootPath).getPath()));
-                publisher.taggedConsumeLineWithPrefix(GoPublisher.PUBLISH_ERR, message);
-                LOG.error(message);
-            }
-        }
-        return allFiles;
+    private List<File> uploadTestResults(GoPublisher publisher, File rootPath) {
+        return testArtifactPlansForMerging.stream()
+            .flatMap(testPlan -> testPlan.uploadTestResult(publisher, rootPath).stream())
+            .toList();
     }
 
-    private List<File> uploadArtifactFile(GoPublisher publisher, File rootPath, String src, String dest, File[] files) {
-        final List<File> fileList = files == null ? new ArrayList<>() : Arrays.asList(files);
-        for (File file : fileList) {
-            publisher.upload(file, destinationURL(rootPath, file, src, dest));
+    private List<File> uploadTestResult(GoPublisher publisher, File rootPath) {
+        List<File> files = getArtifactFiles(rootPath);
+
+        if (files.isEmpty()) {
+            final String message = MessageFormat.format("The directory {0} specified as a test artifact was not found."
+                    + " Please check your configuration", separatorsToUnix(getSource(rootPath).getPath()));
+            publisher.taggedConsumeLineWithPrefix(GoPublisher.PUBLISH_ERR, message);
+            LOG.warn(message);
+            return Collections.emptyList();
         }
-        return fileList;
+
+        uploadArtifactFiles(publisher, rootPath, files);
+        return files;
     }
 
-    private File[] getArtifactFiles(File rootPath, ArtifactPlan artifactPlan) {
-        WildcardScanner wildcardScanner = new WildcardScanner(rootPath, artifactPlan.getSrc());
-        return wildcardScanner.getFiles();
+    private void uploadArtifactFiles(GoPublisher publisher, File rootPath, List<File> files) {
+        for (File file : files) {
+            publisher.upload(file, destinationUrl(rootPath, file));
+        }
+    }
+
+    private List<File> getArtifactFiles(File rootPath) {
+        return List.of(new WildcardScanner(rootPath, getSrc()).getFiles());
     }
 
     private void mergeAndUploadTestResult(GoPublisher publisher, List<File> allFiles) {
@@ -198,26 +198,40 @@ public class ArtifactPlan extends PersistentObject {
         }
     }
 
-    protected File getSource(File rootPath) {
-        return new File(FileUtil.applyBaseDirIfRelativeAndNormalize(rootPath, new File(getSrc())));
+    private File getSource(File rootPath) {
+        return new File(FilenameUtil.applyBaseDirIfRelativeAndNormalize(rootPath, new File(getSrc())));
     }
 
-    public String destinationURL(File rootPath, File file) {
-        return destinationURL(rootPath, file, getSrc(), getDest());
-    }
+    @VisibleForTesting
+    String destinationUrl(File rootPath, File file) {
+        String unixSrc = getSrc();
+        String unixSrcBeforePattern = removeAntPatternFromEnd(unixSrc);
 
-    protected String destinationURL(File rootPath, File file, String src, String dest) {
-        String trimmedPattern = SelectorUtils.rtrimWildcardTokens(FilenameUtils.separatorsToUnix(src).replace('/', File.separatorChar));
-        if (StringUtils.equals(FilenameUtils.separatorsToUnix(trimmedPattern), FilenameUtils.separatorsToUnix(src))) {
-            return dest;
+        if (unixSrcBeforePattern.equals(unixSrc)) {
+            return getDest();
         }
-        String trimmedPath = removeStart(subtractPath(rootPath, file), FilenameUtils.separatorsToUnix(trimmedPattern));
-        if (!StringUtils.startsWith(trimmedPath, "/") && StringUtils.isNotEmpty(trimmedPath)) {
-            trimmedPath = "/" + trimmedPath;
-        }
-        return dest + trimmedPath;
+
+        // Get the bits before any pattern and map relative to dest
+        String destRelativeUnixPath = CS.removeStart(toUnixPathWithoutRoot(file, rootPath), unixSrcBeforePattern);
+        return destRelativeUnixPath.isEmpty() || destRelativeUnixPath.charAt(0) == '/'
+            ? getDest() + destRelativeUnixPath
+            : getDest() + "/" + destRelativeUnixPath;
     }
 
+    private static @NotNull String removeAntPatternFromEnd(String unixPattern) {
+        String prefix = Arrays.stream(StringUtils.split(unixPattern, '/'))
+            .takeWhile(token -> !StringUtils.containsAny(token, '*', '?'))
+            .collect(Collectors.joining("/"));
+
+        // Restore any leading `/` removed by the split since these seem to be allowed
+        return unixPattern.startsWith("/") ? "/" + prefix : prefix;
+    }
+
+    private static @NotNull String toUnixPathWithoutRoot(File file, File rootPath) {
+        String fullPath = separatorsToUnix(file.getParentFile().getPath());
+        String basePath = separatorsToUnix(rootPath.getPath());
+        return CS.removeStart(CS.removeStart(fullPath, basePath), "/");
+    }
 
     public static List<ArtifactPlan> toArtifactPlans(ArtifactTypeConfigs artifactConfigs) {
         List<ArtifactPlan> artifactPlans = new ArrayList<>();
@@ -228,18 +242,20 @@ public class ArtifactPlan extends PersistentObject {
     }
 
     public Map<String, Object> getPluggableArtifactConfiguration() {
-        return GSON.fromJson(pluggableArtifactConfigJson, new TypeToken<Map<String, Object>>() {}.getType());
+        return JsonHelper.fromJson(pluggableArtifactConfigJson, new TypeToken<Map<String, Object>>() {}.getType());
     }
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof ArtifactPlan that)) return false;
+        if (this == o) {
+            return true;
+        }
+        return o instanceof ArtifactPlan that &&
+            artifactPlanType == that.artifactPlanType &&
+            Objects.equals(src, that.src) &&
+            Objects.equals(dest, that.dest) &&
+            Objects.equals(pluggableArtifactConfigJson, that.pluggableArtifactConfigJson);
 
-        if (artifactPlanType != that.artifactPlanType) return false;
-        if (src != null ? !src.equals(that.src) : that.src != null) return false;
-        if (dest != null ? !dest.equals(that.dest) : that.dest != null) return false;
-        return pluggableArtifactConfigJson != null ? pluggableArtifactConfigJson.equals(that.pluggableArtifactConfigJson) : that.pluggableArtifactConfigJson == null;
     }
 
     @Override

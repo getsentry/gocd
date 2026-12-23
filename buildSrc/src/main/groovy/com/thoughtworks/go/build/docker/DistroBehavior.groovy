@@ -16,10 +16,9 @@
 
 package com.thoughtworks.go.build.docker
 
-
+import com.thoughtworks.go.build.AdoptiumVersion
 import com.thoughtworks.go.build.Architecture
 import com.thoughtworks.go.build.OperatingSystem
-import org.gradle.api.Project
 
 trait DistroBehavior {
 
@@ -29,13 +28,8 @@ trait DistroBehavior {
 
   abstract String name()
 
-  String getBaseImageRegistry(DistroVersion distroVersion) {
-    return "docker.io"
-  }
-
-
   String getBaseImageLocation(DistroVersion distroVersion) {
-    "${getBaseImageRegistry(distroVersion)}/${name()}:${distroVersion.releaseName}"
+    "docker.io/${name()}:${distroVersion.releaseName}"
   }
 
   DistroVersion getVersion(String version) {
@@ -54,27 +48,37 @@ trait DistroBehavior {
     ]
   }
 
+  String getMultiStageInputImage() {
+    null
+  }
+
+  String getMultiStageInputDirectory() {
+    null
+  }
+
   List<String> getInstallPrerequisitesCommands(DistroVersion v) {
     throw new RuntimeException("Subclasses must implement!")
   }
 
-  List<String> getInstallJavaCommands(Project project) {
-    def downloadUrl = project.packagedJavaVersion.toDownloadURLFor(getOperatingSystem(), Architecture.dockerDynamic)
+  List<String> getInstallJavaCommands(AdoptiumVersion version) {
+    def downloadUrl = version.toDownloadURLFor(operatingSystemVariant, Architecture.dockerDynamic)
 
     return [
       "curl --fail --location --silent --show-error \"${downloadUrl}\" --output /tmp/jre.tar.gz",
       'mkdir -p /gocd-jre',
       'tar -xf /tmp/jre.tar.gz -C /gocd-jre --strip 1',
-      'rm -rf /tmp/jre.tar.gz'
+      'rm -rf /tmp/jre.tar.gz',
+      // GoCD runs with compact object headers & compressed oops (heaps < 32GB) so only needs classes_coh.jsa CDS archive
+      'rm -f /gocd-jre/lib/server/classes.jsa /gocd-jre/lib/server/classes_nocoops*.jsa',
     ]
   }
 
-  OperatingSystem getOperatingSystem() {
+  OperatingSystem getOperatingSystemVariant() {
     OperatingSystem.linux
   }
 
   Set<Architecture> getSupportedArchitectures() {
-    [Architecture.x64]
+    [Architecture.x64, Architecture.aarch64]
   }
 
   Architecture getDockerVerifyArchitecture() {

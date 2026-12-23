@@ -21,51 +21,56 @@ import com.thoughtworks.go.domain.materials.Modification;
 import com.thoughtworks.go.domain.materials.Revision;
 import com.thoughtworks.go.domain.materials.SCMCommand;
 import com.thoughtworks.go.domain.materials.mercurial.StringRevision;
+import com.thoughtworks.go.util.Dates;
 import com.thoughtworks.go.util.NamedProcessTag;
 import com.thoughtworks.go.util.command.*;
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.TestOnly;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.helpers.MessageFormatter;
 
 import java.io.File;
+import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static com.thoughtworks.go.config.materials.git.GitMaterial.UNSHALLOW_TRYOUT_STEP;
 import static com.thoughtworks.go.config.materials.git.RefSpecHelper.REFS_HEADS;
 import static com.thoughtworks.go.domain.materials.ModifiedAction.parseGitAction;
-import static com.thoughtworks.go.util.DateUtils.formatRFC822;
 import static com.thoughtworks.go.util.ExceptionUtils.bomb;
+import static com.thoughtworks.go.util.SupplierUtils.memoize;
 import static com.thoughtworks.go.util.command.ProcessOutputStreamConsumer.inMemoryConsumer;
 import static java.lang.String.format;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.commons.lang3.StringUtils.defaultIfBlank;
 
 public class GitCommand extends SCMCommand {
     public static final String GIT_CLEAN_KEEP_IGNORED_FILES_FLAG = "toggle.agent.git.clean.keep.ignored.files";
     public static final String GIT_SUBMODULE_ALLOW_FILE_PROTOCOL = "toggle.agent.git.submodule.allow.file.protocol";
 
     private static final Logger LOG = LoggerFactory.getLogger(GitCommand.class);
+    // The git on the PATH is not expected to change while the JVM is running. Failures are not memoized.
+    private static final Supplier<GitVersion> VERSION = memoize(() -> GitVersion.parse(
+        CommandLine.createCommandLine("git").withEncoding(UTF_8).withArgs("version")
+            .runOrBomb(new NamedProcessTag("git version check")).outputAsString()
+    ));
 
-    private static final Pattern GIT_SUBMODULE_STATUS_PATTERN = Pattern.compile("^.[0-9a-fA-F]{40} (.+?)( \\(.+\\))?$");
-    private static final Pattern GIT_SUBMODULE_URL_PATTERN = Pattern.compile("^submodule\\.(.+)\\.url (.+)$");
     private static final Pattern GIT_DIFF_TREE_PATTERN = Pattern.compile("^(.)\\s+(.+)$");
 
     private static final int MAX_RETRIES = 3;
 
     private final File workingDir;
-    private final List<SecretString> secrets;
+    private final List<SecretRedactor> secrets;
     private final String branch;
-    private final boolean isSubmodule;
 
-    public GitCommand(String materialFingerprint, File workingDir, String branch, boolean isSubmodule, List<SecretString> secrets) {
+    public GitCommand(String materialFingerprint, File workingDir, String branch, List<SecretRedactor> secrets) {
         super(materialFingerprint);
         this.workingDir = workingDir;
         this.secrets = secrets != null ? secrets : new ArrayList<>();
-        this.branch = StringUtils.defaultIfBlank(branch, GitMaterialConfig.DEFAULT_BRANCH);
-        this.isSubmodule = isSubmodule;
+        this.branch = defaultIfBlank(branch, GitMaterialConfig.DEFAULT_BRANCH);
     }
 
     private static boolean hasExactlyOneMatchingBranch(ConsoleResult branchList) {
@@ -97,11 +102,11 @@ public class GitCommand extends SCMCommand {
     }
 
     public int cloneWithNoCheckout(ConsoleOutputStreamConsumer outputStreamConsumer, String url) {
-        CommandLine gitClone = cloneCommand().
-                when(!hasRefSpec(), git -> git.withArgs("--branch", branch)).
-                withArg("--no-checkout").
-                withArg(new UrlArgument(url)).
-                withArg(workingDir.getAbsolutePath());
+        CommandLine gitClone = cloneCommand()
+            .when(!hasRefSpec(), git -> git.withArgs("--branch", branch))
+            .withArg("--no-checkout")
+            .withArg(new UrlArgument(url))
+            .withArg(workingDir.getAbsolutePath());
 
         if (!hasRefSpec()) {
             return runWithRetries(gitClone, outputStreamConsumer, MAX_RETRIES);
@@ -111,21 +116,21 @@ public class GitCommand extends SCMCommand {
         final String fullLocalRef = abbrevBranch.startsWith("refs/") ? abbrevBranch : REFS_HEADS + abbrevBranch;
 
         return runCascadeWithRetries(outputStreamConsumer,
-                MAX_RETRIES,
-                gitClone,
-                git_C().withArgs("config", "--replace-all", "remote.origin.fetch", "+" + expandRefSpec()),
-                git_C().withArgs("fetch", "--prune", "--recurse-submodules=no"),
-                // Enter a detached head state without updating/restoring files in the workspace.
-                // This covers an edge-case where the destination ref is the same as the default
-                // branch, which would otherwise cause `git branch -f <local-ref> <remote-ref>` to
-                // fail when local-ref == current-ref.
-                git_C().withArgs("update-ref", "--no-deref", "HEAD", "HEAD"),
-                // Important to create a "real" local branch and not just use `symbolic-ref`
-                // to update HEAD in order to ensure that GitMaterial#isBranchEqual() passes;
-                // failing this check will cause the working directory to be obliterated and we
-                // will re-clone the given repository every time. Yikes!
-                git_C().withArgs("branch", "-f", abbrevBranch, remoteBranch()),
-                git_C().withArgs("symbolic-ref", "HEAD", fullLocalRef)
+            MAX_RETRIES,
+            gitClone,
+            git_C().withArgs("config", "--replace-all", "remote.origin.fetch", "+" + expandRefSpec()),
+            git_C().withArgs("fetch", "--prune", "--recurse-submodules=no"),
+            // Enter a detached head state without updating/restoring files in the workspace.
+            // This covers an edge-case where the destination ref is the same as the default
+            // branch, which would otherwise cause `git branch -f <local-ref> <remote-ref>` to
+            // fail when local-ref == current-ref.
+            git_C().withArgs("update-ref", "--no-deref", "HEAD", "HEAD"),
+            // Important to create a "real" local branch and not just use `symbolic-ref`
+            // to update HEAD in order to ensure that GitMaterial#isBranchEqual() passes;
+            // failing this check will cause the working directory to be obliterated and we
+            // will re-clone the given repository every time. Yikes!
+            git_C().withArgs("branch", "-f", abbrevBranch, remoteBranch()),
+            git_C().withArgs("symbolic-ref", "HEAD", fullLocalRef)
         );
     }
 
@@ -136,46 +141,86 @@ public class GitCommand extends SCMCommand {
 
     // Clone repository from url with specified depth.
     // Special depth 2147483647 (Integer.MAX_VALUE) are treated as full clone
-    public int clone(ConsoleOutputStreamConsumer outputStreamConsumer, String url, Integer depth) {
-        CommandLine gitClone = cloneCommand().
-                when(!hasRefSpec(), git -> git.withArgs("--branch", branch)).
-                when(depth < Integer.MAX_VALUE, git -> git.withArg(format("--depth=%s", depth))).
-                withArg(new UrlArgument(url)).withArg(workingDir.getAbsolutePath());
+    public int clone(ConsoleOutputStreamConsumer outputStreamConsumer, String url, int depth) {
+        CommandLine gitClone = cloneCommand()
+            .when(!hasRefSpec(), git -> git.withArgs("--branch", branch))
+            .when(depth < Integer.MAX_VALUE, git -> git.withArg(format("--depth=%s", depth)))
+            .withArg(new UrlArgument(url)).withArg(workingDir.getAbsolutePath());
 
         if (!hasRefSpec()) {
             return runWithRetries(gitClone, outputStreamConsumer, MAX_RETRIES);
         }
 
         return runCascadeWithRetries(outputStreamConsumer,
-                MAX_RETRIES,
-                gitClone,
-                git_C().withArgs("config", "--replace-all", "remote.origin.fetch", "+" + expandRefSpec()),
-                git_C().withArgs("fetch", "--prune", "--recurse-submodules=no"),
-                git_C().withArgs("checkout", "-B", localBranch(), remoteBranch())
+            MAX_RETRIES,
+            gitClone,
+            git_C().withArgs("config", "--replace-all", "remote.origin.fetch", "+" + expandRefSpec()),
+            git_C().withArgs("fetch", "--prune", "--recurse-submodules=no"),
+            git_C().withArgs("checkout", "-B", localBranch(), remoteBranch())
         );
     }
 
     public List<Modification> latestModification() {
-        return gitLog("-1", "--date=iso", "--no-decorate", "--pretty=medium", "--no-color", remoteBranch());
+        return gitLog("-1", "--date=iso-strict", "--no-decorate", "--pretty=medium", "--no-color", remoteBranch());
 
     }
 
     public List<Modification> modificationsSince(Revision revision) {
-        return gitLog("--date=iso", "--pretty=medium", "--no-decorate", "--no-color", format("%s..%s", revision.getRevision(), remoteBranch()));
+        return gitLog("--date=iso-strict", "--no-decorate", "--pretty=medium", "--no-color", format("%s..%s", revision.getRevision(), remoteBranch()));
     }
 
     public void resetWorkingDir(ConsoleOutputStreamConsumer outputStreamConsumer, Revision revision, boolean shallow) {
-        log(outputStreamConsumer, "Reset working directory %s", workingDir);
-        cleanAllUnversionedFiles(outputStreamConsumer);
-        removeSubmoduleSectionsFromGitConfig(outputStreamConsumer);
+        log(outputStreamConsumer, "Reset working directory {}", workingDir);
+        cleanUnversionedFiles(outputStreamConsumer);
+
+        if (mayHaveSubmoduleState()) {
+            unsetSubmoduleUpdateModes();
+        }
+
         resetHard(outputStreamConsumer, revision);
-        checkoutAllModifiedFilesInSubmodules(outputStreamConsumer);
-        updateSubmoduleWithInit(outputStreamConsumer, shallow);
-        cleanAllUnversionedFiles(outputStreamConsumer);
+
+        if (mayHaveSubmoduleState()) {
+            // Needed only for sub-modules: "git reset --hard" leaves behind the working copies of any sub-modules
+            // which are not in the revision. Otherwise, all unversioned files were already cleaned before the reset.
+            cleanUnversionedFiles(outputStreamConsumer);
+            resetSubmodules(outputStreamConsumer, shallow);
+            cleanSubmoduleUnversionedFiles(outputStreamConsumer);
+        }
+    }
+
+    private void resetSubmodules(ConsoleOutputStreamConsumer outputStreamConsumer, boolean shallow) {
+        try {
+            resetModifiedAndUnversionedFilesInSubmodules(outputStreamConsumer);
+            updateSubmoduleWithInit(outputStreamConsumer, shallow);
+        } catch (RuntimeException e) {
+            if (!declaresSubmodules()) {
+                throw e;
+            }
+            // Submodules can be left in a state git cannot update from, e.g. if a previous "git submodule update" was
+            // interrupted after cloning a submodule but before checking it out. De-initialising removes the submodule
+            // working trees while retaining their repositories within .git/modules, so they can be re-populated.
+            LOG.warn("Failed to update git sub-modules in [{}]; de-initialising them and retrying", workingDir, e);
+            log(outputStreamConsumer, "Failed to update git sub-modules; de-initialising them and retrying");
+            try {
+                deinitAllSubmodules(outputStreamConsumer);
+                updateSubmoduleWithInit(outputStreamConsumer, shallow);
+            } catch (RuntimeException retryFailure) {
+                retryFailure.addSuppressed(e);
+                throw retryFailure;
+            }
+        }
+    }
+
+    private void deinitAllSubmodules(ConsoleOutputStreamConsumer outputStreamConsumer) {
+        log(outputStreamConsumer, "De-initialising all git sub-modules");
+        int result = run(gitWd().withArgs("submodule", "deinit", "--force", "--all"), outputStreamConsumer);
+        if (result != 0) {
+            throw new RuntimeException(format("git submodule deinit failed for [%s]", this.workingDir));
+        }
     }
 
     public void resetHard(ConsoleOutputStreamConsumer outputStreamConsumer, Revision revision) {
-        log(outputStreamConsumer, "Updating working copy to revision " + revision.getRevision());
+        log(outputStreamConsumer, "Updating working copy to revision {}", revision.getRevision());
         String[] args = new String[]{"reset", "--hard", revision.getRevision()};
         CommandLine gitCmd = gitWd().withArgs(args);
         int result = run(gitCmd, outputStreamConsumer);
@@ -191,32 +236,27 @@ public class GitCommand extends SCMCommand {
     }
 
     public void updateSubmoduleWithInit(ConsoleOutputStreamConsumer outputStreamConsumer, boolean shallow) {
-        if (!gitSubmoduleEnabled()) {
+        if (!declaresSubmodules()) {
             return;
         }
         log(outputStreamConsumer, "Updating git sub-modules");
 
-        String[] initArgs = new String[]{"submodule", "init"};
-        CommandLine initCmd = gitWd().withArgs(initArgs);
-        runOrBomb(initCmd);
-
+        // Point the sub-modules already initialised at the URLs in .gitmodules at this revision, in case they have
+        // changed. Any not yet initialised are initialised from .gitmodules by "git submodule update --init".
         submoduleSync();
 
-        if (shallow && version().supportsSubmoduleDepth()) {
+        if (shallow) {
             tryToShallowUpdateSubmodules();
         } else {
             updateSubmodule();
         }
-
-        log(outputStreamConsumer, "Cleaning unversioned files and sub-modules");
-        printSubmoduleStatus(outputStreamConsumer);
     }
 
     public UrlArgument workingRepositoryUrl() {
         String[] args = new String[]{"config", "remote.origin.url"};
         CommandLine gitConfig = gitWd().withArgs(args);
 
-        return new UrlArgument(runOrBomb(gitConfig).outputForDisplay().get(0));
+        return new UrlArgument(runOrBomb(gitConfig).outputForDisplay().getFirst());
     }
 
     public void checkConnection(UrlArgument repoUrl) {
@@ -230,10 +270,7 @@ public class GitCommand extends SCMCommand {
     }
 
     public GitVersion version() {
-        CommandLine gitVersion = git().withArgs("version");
-
-        String gitVersionString = gitVersion.runOrBomb(new NamedProcessTag("git version check")).outputAsString();
-        return GitVersion.parse(gitVersionString);
+        return VERSION.get();
     }
 
     @TestOnly
@@ -251,10 +288,8 @@ public class GitCommand extends SCMCommand {
     }
 
     @TestOnly
-    public void commitOnDate(String message, Date commitDate) {
-        Map<String, String> env = new HashMap<>();
-        env.put("GIT_AUTHOR_DATE", formatRFC822(commitDate));
-        CommandLine gitCmd = gitWd().withArgs("commit", "-m", message).withEnv(env);
+    public void commitOnDate(String message, Instant commitDate) {
+        CommandLine gitCmd = gitWd().withArgs("commit", "--date", Dates.formatIso8601SystemCompactOffsetNoMillis(commitDate), "-m", message);
         runOrBomb(gitCmd);
     }
 
@@ -275,14 +310,25 @@ public class GitCommand extends SCMCommand {
         gc(outputStreamConsumer);
     }
 
+    // Fetch n more commits past the current shallow boundary with "git fetch --deepen=n". Unlike "--depth=n" (which is
+    // counted from the branch tip) this never makes the clone shallower. Failure is not fatal; callers are expected to
+    // check whether the clone is still missing what they need, and fall back to fully unshallowing.
+    public void deepen(ConsoleOutputStreamConsumer outputStreamConsumer, int commits) {
+        log(outputStreamConsumer, "Deepening shallow repository by {} commits", commits);
+        CommandLine gitFetch = gitWd().withArgs("fetch", "origin", format("--deepen=%d", commits));
+        if (runWithRetries(gitFetch, outputStreamConsumer, MAX_RETRIES) != 0) {
+            LOG.warn("Deepening shallow repository failed for [{}]", this.workingRepositoryUrl().forDisplay());
+        }
+    }
+
     // Unshallow a shallow cloned repository with "git fetch --depth n".
     // Special depth 2147483647 (Integer.MAX_VALUE) are treated as infinite -- fully unshallow
     // https://git-scm.com/docs/git-fetch-pack
     public void unshallow(ConsoleOutputStreamConsumer outputStreamConsumer, Integer depth) {
-        log(outputStreamConsumer, "Unshallowing repository with depth %d", depth);
+        log(outputStreamConsumer, "Unshallowing repository with depth {}", depth);
         CommandLine gitFetch = gitWd()
-                .withArgs("fetch", "origin")
-                .withArg(format("--depth=%d", depth));
+            .withArgs("fetch", "origin")
+            .withArg(format("--depth=%d", depth));
 
         int result = runWithRetries(gitFetch, outputStreamConsumer, MAX_RETRIES);
         if (result != 0) {
@@ -290,54 +336,10 @@ public class GitCommand extends SCMCommand {
         }
     }
 
-    // Fetch n more commits past the current shallow boundary with "git fetch --deepen n".
-    public void deepen(ConsoleOutputStreamConsumer outputStreamConsumer, int commits) {
-        log(outputStreamConsumer, "Deepening repository by %d commits", commits);
-        CommandLine gitFetch = gitWd()
-                .withArgs("fetch", "origin")
-                .withArg(format("--deepen=%d", commits));
-
-        int result = runWithRetries(gitFetch, outputStreamConsumer, MAX_RETRIES);
-        if (result != 0) {
-            throw new RuntimeException(format("Deepen repository failed for [%s]", this.workingRepositoryUrl()));
-        }
-    }
-
     @TestOnly
     public void init() {
         CommandLine gitCmd = gitWd().withArgs("init");
         runOrBomb(gitCmd);
-    }
-
-    @TestOnly
-    public List<String> submoduleFolders() {
-        CommandLine gitCmd = gitWd().withArgs("submodule", "status");
-        ConsoleResult result = runOrBomb(gitCmd);
-        return submoduleFolders(result.output());
-    }
-
-    @TestOnly
-    public void submoduleAdd(String repoUrl, String submoduleNameToPutInGitSubmodules, String folder) {
-        List<String> changeSubmoduleNameInGitModules = List.of("config", "--file", ".gitmodules", "--rename-section", "submodule." + folder, "submodule." + submoduleNameToPutInGitSubmodules);
-        List<String> addGitModules = List.of("add", ".gitmodules");
-
-        runOrBomb(gitWd().withArgs(gitSubmoduleConfigArgs()).withArgs("submodule", "add", "--", repoUrl, folder));
-        runOrBomb(gitWd().withArgs(changeSubmoduleNameInGitModules));
-        runOrBomb(gitWd().withArgs(addGitModules));
-    }
-
-    @TestOnly
-    public void submoduleRemove(String folderName) {
-        configRemoveSection("submodule." + folderName);
-        CommandLine gitConfig = gitWd().withArgs("config", "-f", ".gitmodules", "--remove-section", "submodule." + folderName);
-        runOrBomb(gitConfig);
-
-        CommandLine gitAdd = gitWd().withArgs("add", ".gitmodules");
-        runOrBomb(gitAdd);
-
-        CommandLine gitRm = gitWd().withArgs("rm", "--cached", folderName);
-        runOrBomb(gitRm);
-        FileUtils.deleteQuietly(new File(workingDir, folderName));
     }
 
     @TestOnly
@@ -354,21 +356,8 @@ public class GitCommand extends SCMCommand {
         return consoleResult.outputAsString();
     }
 
-    @TestOnly
-    public void changeSubmoduleUrl(String submoduleName, String newUrl) {
-        String[] args = new String[]{"config", "--file", ".gitmodules", "submodule." + submoduleName + ".url", newUrl};
-        CommandLine gitConfig = gitWd().withArgs(args);
-        runOrBomb(gitConfig);
-    }
-
     public void submoduleSync() {
-        String[] syncArgs = new String[]{"submodule", "sync"};
-        CommandLine syncCmd = gitWd().withArgs(syncArgs);
-        runOrBomb(syncCmd);
-
-        List<String> foreachArgs = submoduleForEachRecursive(List.of("git", "submodule", "sync"));
-        CommandLine foreachCmd = gitWd().withArgs(foreachArgs);
-        runOrBomb(foreachCmd);
+        runOrBomb(gitWd().withArgs("submodule", "sync", "--recursive"));
     }
 
     public boolean isShallow() {
@@ -380,29 +369,10 @@ public class GitCommand extends SCMCommand {
         CommandLine gitCommand = gitWd().withArgs(args);
         try {
             ConsoleResult consoleResult = runOrBomb(gitCommand);
-            return (consoleResult.outputAsString()).contains(remoteBranch());
+            return consoleResult.outputAsString().contains(remoteBranch());
         } catch (CommandLineException e) {
             return false;
         }
-    }
-
-    protected Map<String, String> submoduleUrls() {
-        String[] args = new String[]{"config", "--get-regexp", "^submodule\\..+\\.url"};
-
-        CommandLine gitCmd = gitWd().withArgs(args);
-        ConsoleResult result = runOrBomb(gitCmd, false);
-        List<String> submoduleList = result.output();
-        Map<String, String> submoduleUrls = new HashMap<>();
-        for (String submoduleLine : submoduleList) {
-            Matcher m = GIT_SUBMODULE_URL_PATTERN.matcher(submoduleLine);
-            if (!m.find()) {
-                bomb("Unable to parse git-config output line: " + result.replaceSecretInfo(submoduleLine) + "\n"
-                        + "From output:\n"
-                        + result.replaceSecretInfo(StringUtils.join(submoduleList, "\n")));
-            }
-            submoduleUrls.put(m.group(1), m.group(2));
-        }
-        return submoduleUrls;
     }
 
     private CommandLine cloneCommand() {
@@ -414,9 +384,7 @@ public class GitCommand extends SCMCommand {
         InMemoryStreamConsumer outputStreamConsumer = inMemoryConsumer();
 
         try {
-            if (!isSubmodule) {
-                fetch(outputStreamConsumer);
-            }
+            fetch(outputStreamConsumer);
         } catch (Exception e) {
             throw new RuntimeException(format("Working directory: %s\n%s", workingDir, outputStreamConsumer.getStdError()), e);
         }
@@ -444,9 +412,15 @@ public class GitCommand extends SCMCommand {
 
             Matcher m = matchResultLine(resultLine);
             if (!m.find()) {
-                bomb("Unable to parse git-diff-tree output line: " + consoleResult.replaceSecretInfo(resultLine) + "\n"
-                        + "From output:\n"
-                        + consoleResult.outputForDisplayAsString());
+                bomb("""
+                    Unable to parse git-diff-tree output line: %s
+                    From output:
+                    %s"""
+                    .formatted(
+                        consoleResult.redactFrom(resultLine),
+                        consoleResult.outputForDisplayAsString()
+                    )
+                );
             }
             mod.createModifiedFile(m.group(2), null, parseGitAction(m.group(1).charAt(0)));
         }
@@ -461,10 +435,10 @@ public class GitCommand extends SCMCommand {
         return GIT_DIFF_TREE_PATTERN.matcher(resultLine);
     }
 
-    private void checkoutAllModifiedFilesInSubmodules(ConsoleOutputStreamConsumer outputStreamConsumer) {
-        log(outputStreamConsumer, "Removing modified files in submodules");
-        List<String> submoduleForEachRecursive = submoduleForEachRecursive(List.of("git", "checkout", "."));
-        runOrBomb(gitWd().withArgs(submoduleForEachRecursive));
+    // Done in a single "git submodule foreach" since each invocation is relatively slow, especially with many submodules
+    private void resetModifiedAndUnversionedFilesInSubmodules(ConsoleOutputStreamConsumer outputStreamConsumer) {
+        log(outputStreamConsumer, "Removing modified and unversioned files in sub-modules");
+        runOrBomb(gitWd().withArgs(submoduleForEachRecursive(false, "git checkout . && git clean " + gitCleanArgs())));
     }
 
     private String gitCleanArgs() {
@@ -482,12 +456,6 @@ public class GitCommand extends SCMCommand {
         } else {
             return Collections.emptyList();
         }
-    }
-
-    private void printSubmoduleStatus(ConsoleOutputStreamConsumer outputStreamConsumer) {
-        log(outputStreamConsumer, "Git sub-module status");
-        CommandLine gitCmd = gitWd().withArgs("submodule", "status");
-        run(gitCmd, outputStreamConsumer);
     }
 
     private CommandLine git() {
@@ -515,7 +483,7 @@ public class GitCommand extends SCMCommand {
     }
 
     private void updateSubmodule() {
-        CommandLine updateCmd = gitWd().withArgs(gitSubmoduleConfigArgs()).withArgs("submodule", "update");
+        CommandLine updateCmd = gitWd().withArgs(gitSubmoduleConfigArgs()).withArgs("submodule", "update", "--init");
         runOrBomb(updateCmd);
     }
 
@@ -535,7 +503,7 @@ public class GitCommand extends SCMCommand {
 
     private boolean updateSubmoduleWithDepth(int depth) {
         try {
-            runOrBomb(gitWd().withArgs(gitSubmoduleConfigArgs()).withArgs("submodule", "update", "--depth=" + depth));
+            runOrBomb(gitWd().withArgs(gitSubmoduleConfigArgs()).withArgs("submodule", "update", "--init", "--depth=" + depth));
         } catch (Exception e) {
             LOG.warn(e.getMessage(), e);
             return false;
@@ -543,36 +511,52 @@ public class GitCommand extends SCMCommand {
         return true;
     }
 
-    private void cleanAllUnversionedFiles(ConsoleOutputStreamConsumer outputStreamConsumer) {
-        log(outputStreamConsumer, "Cleaning all unversioned files in working copy");
-        cleanUnversionedFilesInAllSubmodules();
-        cleanUnversionedFiles();
-    }
-
-    private void cleanUnversionedFiles() {
-        runOrBomb(gitWd().withArgs("clean", gitCleanArgs()));
-    }
-
-    private void cleanUnversionedFilesInAllSubmodules() {
-        List<String> args = submoduleForEachRecursive(List.of("git", "clean", gitCleanArgs()));
-        runOrBomb(gitWd().withArgs(args));
-    }
-
-    private void removeSubmoduleSectionsFromGitConfig(ConsoleOutputStreamConsumer outputStreamConsumer) {
-        log(outputStreamConsumer, "Cleaning submodule configurations in .git/config");
-        for (String submoduleFolder : submoduleUrls().keySet()) {
-            configRemoveSection("submodule." + submoduleFolder);
+    // Prints the revision checked out in each submodule within the same "git submodule foreach", since each
+    // invocation of "git submodule" (including "status") is relatively slow
+    private void cleanSubmoduleUnversionedFiles(ConsoleOutputStreamConsumer outputStreamConsumer) {
+        log(outputStreamConsumer, "Cleaning unversioned files in sub-modules");
+        // "set -f" and an empty IFS disable globbing and field splitting, so the expansions needn't be double-quoted
+        List<String> submoduleStatus = runOrBomb(gitWd().withArgs(submoduleForEachRecursive(true,
+            "set -f; IFS=; git clean -q " + gitCleanArgs() + " && printf ' %s %s\\n' $(git rev-parse HEAD) $displaypath"
+        ))).output();
+        if (!submoduleStatus.isEmpty()) {
+            log(outputStreamConsumer, "Git sub-module status");
+            submoduleStatus.forEach(outputStreamConsumer::stdOutput);
         }
     }
 
-    private void configRemoveSection(String section) {
-        String[] args = new String[]{"config", "--remove-section", section};
-        CommandLine gitCmd = gitWd().withArgs(args);
-        runOrBomb(gitCmd, false);
+    private void cleanUnversionedFiles(ConsoleOutputStreamConsumer outputStreamConsumer) {
+        log(outputStreamConsumer, "Cleaning unversioned files in working copy");
+        runOrBomb(gitWd().withArgs("clean", gitCleanArgs()));
     }
 
-    private boolean gitSubmoduleEnabled() {
+    /**
+     * Initialising a sub-module copies its update mode (e.g. {@code none}) from .gitmodules into .git/config, where it
+     * then takes precedence and is never re-copied. Remove any such copies so that sub-modules are updated according
+     * to .gitmodules at the revision being checked out, as their URLs are by {@code git submodule sync}.
+     */
+    private void unsetSubmoduleUpdateModes() {
+        // Exits non-zero when there are no matching keys
+        List<String> keys = runOrBomb(gitWd().withArgs("config", "--name-only", "--get-regexp", "^submodule\\..+\\.update$"), false).output();
+        for (String key : keys) {
+            runOrBomb(gitWd().withArgs("config", "--unset-all", key));
+        }
+    }
+
+    /**
+     * @return whether the checked-out revision declares any submodules, i.e. whether they need to be initialised/updated
+     */
+    private boolean declaresSubmodules() {
         return new File(workingDir, ".gitmodules").exists();
+    }
+
+    /**
+     * A cheap check for whether the working copy may contain submodule state needing to be reset or cleaned: submodules
+     * declared at the checked-out revision, or any cloned at some earlier revision. This avoids running
+     * {@code git submodule} commands, which are relatively slow to invoke, when there is nothing for them to do.
+     */
+    private boolean mayHaveSubmoduleState() {
+        return declaresSubmodules() || new File(workingDir, ".git/modules").isDirectory();
     }
 
     private void gc(ConsoleOutputStreamConsumer outputStreamConsumer) {
@@ -581,33 +565,23 @@ public class GitCommand extends SCMCommand {
         run(gitGc, outputStreamConsumer);
     }
 
-    @TestOnly
-    private List<String> submoduleFolders(List<String> submoduleLines) {
-        List<String> submoduleFolders = new ArrayList<>();
-        for (String submoduleLine : submoduleLines) {
-            Matcher m = GIT_SUBMODULE_STATUS_PATTERN.matcher(submoduleLine);
-            if (!m.find()) {
-                bomb("Unable to parse git-submodule output line: " + submoduleLine + "\n"
-                        + "From output:\n"
-                        + StringUtils.join(submoduleLines, "\n"));
-            }
-            submoduleFolders.add(m.group(1));
-        }
-        return submoduleFolders;
-    }
-
     private void log(ConsoleOutputStreamConsumer outputStreamConsumer, String message, Object... args) {
-        LOG.debug(format(message, args));
-        outputStreamConsumer.stdOutput(format("[GIT] " + message, args));
+        if (LOG.isDebugEnabled()) {
+            LOG.debug(message, args);
+        }
+        outputStreamConsumer.stdOutput(MessageFormatter.basicArrayFormat("[GIT] " + message, args));
     }
 
-    private List<String> submoduleForEachRecursive(List<String> args) {
-        List<String> forEachArgs = new ArrayList<>(List.of("submodule", "foreach", "--recursive"));
-        if (version().requiresSubmoduleCommandFix()) {
-            forEachArgs.add(StringUtils.join(args, " "));
-        } else {
-            forEachArgs.addAll(args);
+    // Pass the command as a single argument, which "git submodule foreach" has always evaluated via the shell. Passing
+    // it as separate arguments breaks commands with options under --recursive on git 2.22.0 (fixed by 2.22.1/2.23.0).
+    // The command is run by git with "sh -c". It must not contain double quotes, since on Windows these are not escaped
+    // when the arguments are passed to git, which would then split the command at them.
+    private static List<String> submoduleForEachRecursive(boolean quiet, String command) {
+        if (command.contains("\"")) {
+            throw new IllegalArgumentException("git submodule foreach command must not contain double quotes: " + command);
         }
-        return forEachArgs;
+        return quiet
+            ? List.of("submodule", "foreach", "--quiet", "--recursive", command)
+            : List.of("submodule", "foreach", "--recursive", command);
     }
 }

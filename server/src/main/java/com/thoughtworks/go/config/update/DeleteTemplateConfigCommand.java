@@ -33,7 +33,7 @@ import static com.thoughtworks.go.serverhealth.HealthStateType.forbidden;
 
 public class DeleteTemplateConfigCommand extends TemplateConfigCommand {
 
-    private SecurityService securityService;
+    private final SecurityService securityService;
 
     public DeleteTemplateConfigCommand(PipelineTemplateConfig templateConfig, LocalizedOperationResult result, SecurityService securityService, Username currentUser, ExternalArtifactsService externalArtifactsService) {
         super(templateConfig, result, currentUser, externalArtifactsService);
@@ -68,7 +68,7 @@ public class DeleteTemplateConfigCommand extends TemplateConfigCommand {
     }
 
     private boolean isUserAuthorized() {
-        if (!securityService.isAuthorizedToEditTemplate(templateConfig.name(), currentUser)) {
+        if (!securityService.hasAdminPermissionForTemplate(currentUser, templateConfig.name())) {
             result.forbidden(EntityType.Template.forbiddenToDelete(templateConfig.name(), currentUser.getUsername()), forbidden());
             return false;
         }

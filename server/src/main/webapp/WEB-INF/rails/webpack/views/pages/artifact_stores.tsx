@@ -109,9 +109,10 @@ export class ArtifactStoresPage extends Page<null, State> {
   headerPanel(vnode: m.Vnode<null, State>): any {
     const disabled      = !vnode.state.pluginInfos || vnode.state.pluginInfos().length === 0;
     const headerButtons = [
-      <Buttons.Primary onclick={vnode.state.onAdd.bind(vnode.state)}
+      <Buttons.Primary icon={Buttons.ButtonIcon.ADD}
+                       onclick={vnode.state.onAdd.bind(vnode.state)}
                        data-test-id="add-artifact-stores-button"
-                       disabled={disabled}>Add</Buttons.Primary>
+                       disabled={disabled}>Create Artifact Store</Buttons.Primary>
     ];
     return <HeaderPanel title={this.pageName()} buttons={headerButtons} help={this.helpText()}/>;
   }
@@ -122,12 +123,12 @@ export class ArtifactStoresPage extends Page<null, State> {
                     results[0].do((successResponse) => {
                       vnode.state.pluginInfos(successResponse.body);
                       this.pageState = PageState.OK;
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
 
                     results[1].do((successResponse) => {
                       vnode.state.artifactStores = successResponse.body;
                       this.pageState             = PageState.OK;
-                    }, () => this.setErrorState());
+                    }, this.setErrorState);
                   });
   }
 

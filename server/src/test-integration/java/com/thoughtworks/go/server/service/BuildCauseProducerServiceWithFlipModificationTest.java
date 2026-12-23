@@ -44,6 +44,9 @@ import com.thoughtworks.go.server.transaction.TransactionTemplate;
 import com.thoughtworks.go.util.GoConfigFileHelper;
 import com.thoughtworks.go.util.TimeProvider;
 import org.apache.commons.io.FileUtils;
+import org.assertj.core.api.SoftAssertions;
+import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
+import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,10 +62,12 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis;
 import static com.thoughtworks.go.helper.MaterialConfigsMother.svn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @ExtendWith(SpringExtension.class)
+@ExtendWith(SoftAssertionsExtension.class)
 @ContextConfiguration(locations = {
         "classpath:/applicationContext-global.xml",
         "classpath:/applicationContext-dataLocalAccess.xml",
@@ -71,6 +76,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 public class BuildCauseProducerServiceWithFlipModificationTest {
     private static final String STAGE_NAME = "dev";
+
+    @InjectSoftAssertions
+    SoftAssertions softly;
 
     @Autowired private GoConfigService goConfigService;
     @Autowired private GoConfigDao goConfigDao;
@@ -130,7 +138,7 @@ public class BuildCauseProducerServiceWithFlipModificationTest {
 
         final Map<String, String> revisions = new HashMap<>();
         final Map<String, String> environmentVariables = new HashMap<>();
-        buildCauseProducer.manualProduceBuildCauseAndSave(PIPELINE_NAME, new Username(new CaseInsensitiveString("pavan")), new ScheduleOptions(revisions, environmentVariables, new HashMap<>()), new ServerHealthStateOperationResult());
+        buildCauseProducer.manualProduceBuildCauseAndSave(PIPELINE_NAME, new Username(cis("pavan")), new ScheduleOptions(revisions, environmentVariables, new HashMap<>()), new ServerHealthStateOperationResult());
 
         verifyBuildCauseHasModificationsWith(pipelineScheduleQueue.toBeScheduled(), false);
     }
@@ -143,7 +151,7 @@ public class BuildCauseProducerServiceWithFlipModificationTest {
         svnRepository.checkInOneFile("abc");
         final Map<String, String> revisions = new HashMap<>();
         final Map<String, String> environmentVariables = new HashMap<>();
-        buildCauseProducer.manualProduceBuildCauseAndSave(PIPELINE_NAME, new Username(new CaseInsensitiveString("pavan")), new ScheduleOptions(revisions, environmentVariables, new HashMap<>()), new ServerHealthStateOperationResult());
+        buildCauseProducer.manualProduceBuildCauseAndSave(PIPELINE_NAME, new Username(cis("pavan")), new ScheduleOptions(revisions, environmentVariables, new HashMap<>()), new ServerHealthStateOperationResult());
         verifyBuildCauseHasModificationsWith(pipelineScheduleQueue.toBeScheduled(), true);
     }
 
@@ -188,13 +196,13 @@ public class BuildCauseProducerServiceWithFlipModificationTest {
                 Pipeline latestPipeline = pipelineScheduleQueue.createPipeline(buildCause, mingleConfig, new DefaultSchedulingContext(buildCause.getApprover(), new Agents()), "md5",
                         new TimeProvider());
                 pipelineDao.saveWithStages(latestPipeline);
-                dbHelper.passStage(latestPipeline.getStages().first());
+                dbHelper.passStage(latestPipeline.getStages().getFirst());
             }
         });
     }
 
     private BuildCause buildCauseForPipeline() {
-        BuildCause buildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(PIPELINE_NAME));
+        BuildCause buildCause = pipelineScheduleQueue.toBeScheduled().get(cis(PIPELINE_NAME));
         assertThat(buildCause).isNotNull();
         return buildCause;
     }
@@ -226,9 +234,9 @@ public class BuildCauseProducerServiceWithFlipModificationTest {
         for (BuildCause buildCause : load.values()) {
             for (MaterialRevision revision : buildCause.getMaterialRevisions()) {
                 if (revision.getMaterial() instanceof HgMaterial) {
-                    assertThat(revision.isChanged()).isFalse();
+                    softly.assertThat(revision.isChanged()).isFalse();
                 } else {
-                    assertThat(revision.isChanged()).isTrue();
+                    softly.assertThat(revision.isChanged()).isTrue();
                 }
             }
         }
@@ -248,7 +256,7 @@ public class BuildCauseProducerServiceWithFlipModificationTest {
 
     private void assertBuildCauseWithModificationHasChangedStatus(boolean changed, BuildCause buildCause) {
         for (MaterialRevision revision : buildCause.getMaterialRevisions()) {
-            assertThat(revision.isChanged()).isEqualTo(changed);
+            softly.assertThat(revision.isChanged()).isEqualTo(changed);
         }
     }
 }

@@ -46,6 +46,7 @@ describe("PipelineGroupsWidget", () => {
       doExtractPipeline: jasmine.createSpy("doExtractPipeline"),
       doMovePipeline: jasmine.createSpy("doMovePipeline"),
       pipelineGroups: Stream(new PipelineGroups()),
+      canMovePipeline: false,
       onError: jasmine.createSpy("onError"),
       onSuccessfulSave: jasmine.createSpy("onSuccessfulSave"),
       scrollOptions: {sm: stubAllMethods(["hasTarget", "shouldScroll"]), shouldOpenEditView: false}
@@ -78,7 +79,7 @@ describe("PipelineGroupsWidget", () => {
       .toContain("There are no pipelines defined in this pipeline group.");
 
     expect(helper.textByTestId(`pipeline-group-name-foo`)).toEqual("Pipeline Group:foo");
-    expect(helper.textByTestId(`create-pipeline-in-group-foo`)).toEqual("Add new pipeline");
+    expect(helper.textByTestId(`create-pipeline-in-group-foo`)).toEqual("Create Pipeline");
     expect(helper.byTestId(`edit-pipeline-group-foo`)).toBeInDOM();
     expect(helper.byTestId(`delete-pipeline-group-foo`)).toBeInDOM();
   });
@@ -150,8 +151,7 @@ describe("PipelineGroupsWidget", () => {
   });
 
   it("should render error msg if the the anchor element is not found", () => {
-    let scrollManager: ScrollManager;
-    scrollManager          = {
+    const scrollManager: ScrollManager          = {
       hasTarget: jasmine.createSpy().and.callFake(() => true),
       getTarget: jasmine.createSpy().and.callFake(() => "grp-test"),
       shouldScroll: jasmine.createSpy(),
@@ -287,6 +287,20 @@ describe("PipelineGroupsWidget", () => {
     it("should be able to move a pipeline", () => {
       attrs.pipelineGroups().push(new PipelineGroup("foo", new Pipelines(PipelineWithOrigin.fromJSON(pipelineJSON))));
       attrs.pipelineGroups().push(new PipelineGroup("bar", new Pipelines()));
+      attrs.canMovePipeline = true;
+      helper.mount(() => {
+        return <PipelineGroupsWidget {...attrs}/>;
+      });
+
+      const movePipelineElement = helper.byTestId(`move-pipeline-${pipelineJSON.name}`);
+
+      expect(movePipelineElement).not.toBeDisabled();
+      expect(movePipelineElement).toHaveAttr("title", "Move pipeline 'some-pipeline'");
+    });
+
+    it("should allow moving a pipeline when only one group is rendered but more groups exist (e.g. when filtering)", () => {
+      attrs.pipelineGroups().push(new PipelineGroup("foo", new Pipelines(PipelineWithOrigin.fromJSON(pipelineJSON))));
+      attrs.canMovePipeline = true;
       helper.mount(() => {
         return <PipelineGroupsWidget {...attrs}/>;
       });

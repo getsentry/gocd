@@ -39,7 +39,7 @@ class MaterialRevisionsRepresenterTest {
 
     def expectedJson = [
       [
-        "material": toObject({ MaterialRepresenter.toJSON(it, revisions.get(0).getMaterial().config()) }),
+        "material": toObject({ MaterialRepresenter.toJSON(it, revisions.getFirst().getMaterial().config()) }),
         "revision": [
           [
             "commit_message": "#4521 - get gadget working",
@@ -66,7 +66,7 @@ class MaterialRevisionsRepresenterTest {
   }
 
   static List<MaterialRevision> getRevisions(Date checkinTime) {
-    ScmMaterial git = MaterialsMother.gitMaterial("http://github.com", null, "master")
+    ScmMaterial git = MaterialsMother.gitMaterial("http://github.com", "master")
     git.setFolder("git")
     ScmMaterial hg = MaterialsMother.hgMaterial()
     hg.setFolder("hg")

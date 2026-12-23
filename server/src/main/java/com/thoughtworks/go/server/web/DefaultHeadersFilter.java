@@ -15,21 +15,21 @@
  */
 package com.thoughtworks.go.server.web;
 
+import com.thoughtworks.go.util.DefaultSecurityHeaders;
 import com.thoughtworks.go.util.SystemEnvironment;
 
 import javax.servlet.*;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
-@Deprecated
-//TODO: ketanpkr newer spring has this baked in.
+/**
+ * Adds GoCD's default (security) headers to all responses, unless already set.
+ *
+ * @see DefaultSecurityHeaders
+ */
 public class DefaultHeadersFilter implements Filter {
 
     private SystemEnvironment systemEnvironment = new SystemEnvironment();
-
-    @Override
-    public void destroy() {
-    }
 
     @Override
     public void init(FilterConfig config) {
@@ -41,12 +41,9 @@ public class DefaultHeadersFilter implements Filter {
         HttpServletResponse response = (HttpServletResponse) resp;
 
         if (!response.isCommitted()) {
-            addSecureHeader(response, "X-XSS-Protection", "1; mode=block");
-            addSecureHeader(response, "X-Content-Type-Options", "nosniff");
-            addSecureHeader(response, "X-Frame-Options", "SAMEORIGIN");
-            addSecureHeader(response, "X-UA-Compatible", "chrome=1");
+            DefaultSecurityHeaders.HEADERS.forEach((name, value) -> addSecureHeader(response, name, value));
             HstsHeader.fromSystemEnvironment(systemEnvironment)
-                    .ifPresent((hstsHeader) -> addSecureHeader(response, hstsHeader.headerName(), hstsHeader.headerValue()));
+                    .ifPresent(hstsHeader -> addSecureHeader(response, hstsHeader.headerName(), hstsHeader.headerValue()));
         }
         chain.doFilter(req, resp);
     }

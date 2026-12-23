@@ -15,13 +15,13 @@
  */
 
 import {docsUrl} from "gen/gocd_version";
+import * as s from "helpers/string-plus";
 import {MithrilViewComponent} from "jsx/mithril-component";
 import _ from "lodash";
 import m from "mithril";
 import {AuthConfigs} from "models/auth_configs/auth_configs";
 import {GoCDRole, PluginAttributes, PluginRole, Roles} from "models/roles/roles";
 import {PluginInfos} from "models/shared/plugin_infos_new/plugin_info";
-import s from "underscore.string";
 import {CollapsiblePanel} from "views/components/collapsible_panel";
 import {HeaderIcon} from "views/components/header_icon";
 import {Clone, Delete, Edit, IconGroup} from "views/components/icons";
@@ -52,7 +52,7 @@ interface PluginRoleAttrs extends RoleAttrs {
 export class RolesWidget extends MithrilViewComponent<Attrs> {
   public static helpText() {
     return <ul data-test-id="role-config-info">
-      <li>Click on "Add" to add new role configuration.</li>
+      <li>Click on "Create Role" to add new role configuration.</li>
       <li>A role configuration is used to define a group of users, along with the access permissions, who perform
         similar tasks. You can read more about roles based access control in GoCD
         from <Link target="_blank" externalLinkIcon={true}

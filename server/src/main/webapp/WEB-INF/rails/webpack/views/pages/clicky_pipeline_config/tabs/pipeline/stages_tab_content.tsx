@@ -19,15 +19,13 @@ import {MithrilComponent} from "jsx/mithril-component";
 import _ from "lodash";
 import m from "mithril";
 import Stream from "mithril/stream";
-import {
-  DependentPipeline,
-  PipelineStructureWithAdditionalInfo
-} from "models/internal_pipeline_structure/pipeline_structure";
+import {DependentPipeline, PipelineStructure} from "models/internal_pipeline_structure/pipeline_structure";
 import {PipelineStructureCRUD} from "models/internal_pipeline_structure/pipeline_structure_crud";
 import {PipelineConfig} from "models/pipeline_configs/pipeline_config";
-import {Template, TemplateCache} from "models/pipeline_configs/templates_cache";
 import {TemplateConfig} from "models/pipeline_configs/template_config";
+import {Template, TemplateCache} from "models/pipeline_configs/templates_cache";
 import {FlashMessageModelWithTimeout} from "views/components/flash_message";
+import {PipelineConfigRouteParams} from "views/pages/clicky_pipeline_config/tab_handler";
 import {EntityReOrderHandler} from "views/pages/clicky_pipeline_config/tabs/common/re_order_entity_widget";
 import {
   ConfigurationTypeWidget
@@ -36,7 +34,6 @@ import {PipelineTemplateWidget} from "views/pages/clicky_pipeline_config/tabs/pi
 import {StagesWidget} from "views/pages/clicky_pipeline_config/tabs/pipeline/stage/stages_widget";
 import {PipelineConfigSPARouteHelper} from "views/pages/clicky_pipeline_config/tabs/route_helper";
 import {TabContent} from "views/pages/clicky_pipeline_config/tabs/tab_content";
-import {PipelineConfigRouteParams} from "views/pages/clicky_pipeline_config/tab_handler";
 import {OperationState} from "views/pages/page_operations";
 
 export class StagesTabContent extends TabContent<PipelineConfig | TemplateConfig> {
@@ -159,14 +156,14 @@ export class StagesTabContent extends TabContent<PipelineConfig | TemplateConfig
   private fetchStageDependencyInformation(pipelineName: string) {
     this.pageLoading();
     PipelineStructureCRUD.allPipelines("administer", "view")
-                         .then((pipelineGroups: ApiResult<PipelineStructureWithAdditionalInfo>) => {
+                         .then((pipelineGroups: ApiResult<PipelineStructure>) => {
                            pipelineGroups.do((successResponse) => {
-                             const pipeline          = successResponse.body.pipelineStructure.findPipeline(pipelineName)!;
+                             const pipeline          = successResponse.body.findPipeline(pipelineName)!;
                              this.dependentPipelines = pipeline.dependantPipelines;
                              this.pageLoaded();
                            });
 
-                         }, this.pageLoadFailure.bind(this));
+                         }, this.pageLoadFailure);
   }
 }
 

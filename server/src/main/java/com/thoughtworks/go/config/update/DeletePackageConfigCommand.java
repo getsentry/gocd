@@ -51,7 +51,7 @@ public class DeletePackageConfigCommand implements EntityConfigUpdateCommand<Pac
     @Override
     public void update(CruiseConfig modifiedConfig) {
         PackageRepositories repositories = modifiedConfig.getPackageRepositories();
-        PackageRepository packageRepository = repositories.findPackageRepositoryHaving(this.packageDefinition.getId());
+        PackageRepository packageRepository = repositories.findByPackageId(this.packageDefinition.getId());
         packageRepository.removePackage(this.packageDefinition.getId());
         modifiedConfig.setPackageRepositories(repositories);
     }
@@ -93,7 +93,7 @@ public class DeletePackageConfigCommand implements EntityConfigUpdateCommand<Pac
     }
 
     private boolean isAuthorized() {
-        if (!(goConfigService.isUserAdmin(username) || goConfigService.isGroupAdministrator(username.getUsername()))) {
+        if (!(goConfigService.hasAdminPermission(username) || goConfigService.isConfiguredAsAdminOfSomeGroup(username))) {
             result.forbidden(EntityType.PackageDefinition.forbiddenToDelete(packageDefinition.getId(), username.getUsername()), forbidden());
             return false;
         }

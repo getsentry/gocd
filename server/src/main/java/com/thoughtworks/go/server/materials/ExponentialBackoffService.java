@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentMap;
 @Service
 public class ExponentialBackoffService implements GoMessageListener<MaterialUpdateCompletedMessage>  {
     private final SystemEnvironment systemEnvironment;
-    private ConcurrentMap<Material, ExponentialBackOff> materials = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Material, ExponentialBackOff> materials = new ConcurrentHashMap<>();
 
     @Autowired
     public ExponentialBackoffService(MaterialUpdateCompletedTopic completed, SystemEnvironment systemEnvironment) {
@@ -51,7 +51,7 @@ public class ExponentialBackoffService implements GoMessageListener<MaterialUpda
         if (message instanceof MaterialUpdateFailedMessage) {
             ExponentialBackOff backOff = materials.get(message.getMaterial());
 
-            if (null == backOff) {
+            if (backOff == null) {
                 materials.put(message.getMaterial(), new ExponentialBackOff(systemEnvironment.getMDUExponentialBackOffMultiplier()));
             } else {
                 backOff.failedAgain();

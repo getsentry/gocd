@@ -24,22 +24,25 @@ import com.thoughtworks.go.server.domain.Username;
 import com.thoughtworks.go.server.service.EntityHashingService;
 import com.thoughtworks.go.server.service.ExternalArtifactsService;
 import com.thoughtworks.go.server.service.GoConfigService;
+import com.thoughtworks.go.server.service.SecurityService;
 import com.thoughtworks.go.server.service.result.LocalizedOperationResult;
 
 import static com.thoughtworks.go.config.update.PipelineConfigErrorCopier.copyErrors;
-import static com.thoughtworks.go.serverhealth.HealthStateType.forbidden;
 
 public class UpdatePipelineConfigCommand extends PipelineConfigCommand {
+    private final SecurityService securityService;
     private final EntityHashingService entityHashingService;
     private final String newGroupName;
     private final Username currentUser;
     private final String digest;
     private final LocalizedOperationResult result;
-    public String existingGroupName;
 
-    public UpdatePipelineConfigCommand(GoConfigService goConfigService, EntityHashingService entityHashingService, PipelineConfig pipelineConfig, String newGroupName,
+    private String existingGroupName;
+
+    public UpdatePipelineConfigCommand(GoConfigService goConfigService, SecurityService securityService, EntityHashingService entityHashingService, PipelineConfig pipelineConfig, String newGroupName,
                                        Username currentUser, String digest, LocalizedOperationResult result, ExternalArtifactsService externalArtifactsService) {
         super(pipelineConfig, goConfigService, externalArtifactsService);
+        this.securityService = securityService;
         this.entityHashingService = entityHashingService;
         this.newGroupName = newGroupName;
         this.currentUser = currentUser;
@@ -83,23 +86,17 @@ public class UpdatePipelineConfigCommand extends PipelineConfigCommand {
     }
 
     private boolean canAccessGroups() {
-        if (!existingGroupName.equalsIgnoreCase(newGroupName) && goConfigService.groups().hasGroup(newGroupName)) {
-            if (!goConfigService.isUserAdminOfGroup(currentUser.getUsername(), newGroupName)) {
-                result.forbidden(EntityType.PipelineGroup.forbiddenToEdit(newGroupName, currentUser.getUsername()), forbidden());
-                return false;
-            }
+        if (existingGroupName.equalsIgnoreCase(newGroupName) || !goConfigService.groups().hasGroup(newGroupName)) {
+            return true;
         }
-
-        return true;
+        return authorizeGroupAdmin(securityService, currentUser, result, newGroupName);
     }
 
     private boolean canEditPipeline() {
-        if (!goConfigService.canEditPipeline(pipelineConfig.name().toString(), currentUser, result, getExistingPipelineGroupName())) {
-            result.forbidden(EntityType.Pipeline.forbiddenToEdit(pipelineConfig.name().toString(), currentUser.getUsername()), forbidden());
-            return false;
-        }
-
-        return true;
+        return authorize(securityService.deniedAdminForGroup(currentUser, getExistingPipelineGroupName()), result,
+            () -> EntityType.Pipeline.forbiddenToEdit(pipelineConfig.name().toString(), currentUser.getUsername()),
+            () -> EntityType.Pipeline.notFoundMessage(pipelineConfig.name())
+        );
     }
 
     private boolean isRequestFresh(CruiseConfig cruiseConfig) {

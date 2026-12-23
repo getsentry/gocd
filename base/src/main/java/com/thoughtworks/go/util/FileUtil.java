@@ -15,21 +15,23 @@
  */
 package com.thoughtworks.go.util;
 
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.FilenameUtils;
-import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URI;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.UUID;
+
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
 
 public class FileUtil {
     public static final String TMP_PARENT_DIR = "data";
     private static final String CRUISE_TMP_FOLDER = "cruise" + "-" + UUID.randomUUID();
-    private static final Logger LOGGER = LoggerFactory.getLogger(FileUtil.class);
 
     private FileUtil() {}
 
@@ -41,53 +43,67 @@ public class FileUtil {
         return files == null || files.length == 0;
     }
 
-    public static String applyBaseDirIfRelativeAndNormalize(File baseDir, File actualFileToUse) {
-        return FilenameUtils.separatorsToUnix(applyBaseDirIfRelative(baseDir, actualFileToUse).getPath());
+    /**
+     * Makes parent directories, ignoring if it already exists
+     */
+    public static void mkdirsParentQuietly(File file) {
+        File directory = file.getParentFile();
+        mkdirsQuietly(directory);
     }
 
-    public static File applyBaseDirIfRelative(File baseDir, File actualFileToUse) {
-        if (actualFileToUse == null) {
-            return baseDir;
+    /**
+     * Makes directories, ignoring if null or already exists
+     */
+    private static void mkdirsQuietly(File directory) {
+        if (directory != null && !directory.exists()) {
+            directory.mkdirs();
         }
-        if (actualFileToUse.isAbsolute()) {
-            return actualFileToUse;
-        }
-
-        if (StringUtils.isBlank(baseDir.getPath())) {
-            return actualFileToUse;
-        }
-
-        return new File(baseDir, actualFileToUse.getPath());
-
     }
 
-    public static void validateAndCreateDirectory(File directory) {
-        if (directory.exists()) {
-            return;
+    /**
+     * Deletes a file or directory (recursively), never throwing an exception. Equivalent to Commons IO
+     * {@code FileUtils.deleteQuietly}.
+     *
+     * @return true if the file or directory was deleted, false otherwise
+     */
+    public static boolean deleteQuietly(File file) {
+        if (file == null) {
+            return false;
         }
         try {
-            FileUtils.forceMkdir(directory);
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to create folder: " + directory.getAbsolutePath());
+            Files.walkFileTree(file.toPath(), new SimpleFileVisitor<>() {
+                @Override
+                public @NotNull FileVisitResult visitFile(@NotNull Path path, @NotNull BasicFileAttributes attrs) throws IOException {
+                    Files.deleteIfExists(path);
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public @NotNull FileVisitResult postVisitDirectory(@NotNull Path dir, IOException exc) throws IOException {
+                    if (exc != null) {
+                        throw exc;
+                    }
+                    Files.deleteIfExists(dir);
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
-    @SuppressWarnings("ResultOfMethodCallIgnored")
-    public static void createParentFolderIfNotExist(File file) {
-        File parentFile = file.getParentFile();
-        if (parentFile != null && !parentFile.exists()) {
-            parentFile.mkdirs();
+    /**
+     * Creates the file (and any missing parent directories) if it does not exist, or updates its last-modified
+     * time if it does. Equivalent to Commons IO {@code FileUtils.touch}.
+     */
+    public static void touch(File file) throws IOException {
+        mkdirsParentQuietly(file);
+        // atomically creates the file if absent; closing alone doesn't bump the last-modified time
+        Files.newOutputStream(file.toPath(), CREATE, APPEND).close();
+        if (!file.setLastModified(System.currentTimeMillis())) {
+            throw new IOException("Unable to update the last modified time of " + file);
         }
-    }
-
-    public static String toFileURI(File file) {
-        URI uri = file.toURI();
-        String uriString = uri.toASCIIString();
-        return uriString.replaceAll("^file:/", "file:///");
-    }
-
-    public static String toFileURI(String path) {
-        return toFileURI(new File(path));
     }
 
     public static boolean isSubdirectoryOf(File parent, File subdirectory) throws IOException {
@@ -102,7 +118,6 @@ public class FileUtil {
         return false;
     }
 
-    @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void createFilesByPath(File baseDir, String... files) throws IOException {
         for (String file : files) {
             File file1 = new File(baseDir, file);
@@ -115,12 +130,6 @@ public class FileUtil {
         }
     }
 
-    public static String subtractPath(File rootPath, File file) {
-        String fullPath = FilenameUtils.separatorsToUnix(file.getParentFile().getPath());
-        String basePath = FilenameUtils.separatorsToUnix(rootPath.getPath());
-        return StringUtils.removeStart(StringUtils.removeStart(fullPath, basePath), "/");
-    }
-
     public static File createTempFolder() {
         File tempDir = new File(TMP_PARENT_DIR, CRUISE_TMP_FOLDER);
         File dir = new File(tempDir, UUID.randomUUID().toString());
@@ -129,34 +138,6 @@ public class FileUtil {
             throw new RuntimeException("FileUtil#createTempFolder - Could not create temp folder");
         }
         return dir;
-    }
-
-    public static String getCanonicalPath(File workDir) {
-        try {
-            return workDir.getCanonicalPath();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    public static void deleteDirectoryNoisily(File defaultDirectory) {
-        if (!defaultDirectory.exists()) {
-            return;
-        }
-
-        try {
-            FileUtils.deleteDirectory(defaultDirectory);
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to delete directory: " + defaultDirectory.getAbsolutePath(), e);
-        }
-    }
-
-    public static String join(File defaultWorkingDir, String actualFileToUse) {
-        if (actualFileToUse == null) {
-            LOGGER.trace("Using the default Directory->{}", defaultWorkingDir);
-            return FilenameUtils.separatorsToUnix(defaultWorkingDir.getPath());
-        }
-        return applyBaseDirIfRelativeAndNormalize(defaultWorkingDir, new File(actualFileToUse));
     }
 }
 

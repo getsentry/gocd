@@ -21,7 +21,6 @@ import com.thoughtworks.go.util.command.CommandLine;
 import com.thoughtworks.go.util.command.InMemoryStreamConsumer;
 import com.thoughtworks.go.util.command.UrlArgument;
 import org.apache.commons.io.FileUtils;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,21 +36,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class GitCommandTest {
     static GitCommand withBranch(String branch) {
-        return new GitCommand(null, null, branch, false, null);
+        return new GitCommand(null, null, branch, null);
     }
 
     static GitCommand withBranch(String branch, File cwd) {
-        return new GitCommand(null, cwd, branch, false, null);
+        return new GitCommand(null, cwd, branch, null);
     }
 
     @Nested
     class BasicCloneIntegration extends GitCommandIntegrationTestBase {
 
         @Test
-        void shouldCloneFromMasterWhenNoBranchIsSpecified() {
+        void shouldCloneFromMasterWhenNoBranchIsSpecified() throws IOException {
             InMemoryStreamConsumer output = inMemoryConsumer();
-            git.clone(output, repoUrl);
-            CommandLine commandLine = CommandLine.createCommandLine("git").withEncoding(UTF_8).withArg("branch").withWorkingDir(gitLocalRepoDir);
+            File cloneDir = createTempWorkingDirectory();
+            GitCommand clone = new GitCommand(null, cloneDir, GitMaterialConfig.DEFAULT_BRANCH, null);
+            assertEquals(0, clone.clone(output, repoUrl));
+            CommandLine commandLine = CommandLine.createCommandLine("git").withEncoding(UTF_8).withArg("branch").withWorkingDir(cloneDir);
             commandLine.run(output, null);
             assertEquals("* master", output.getStdOut());
         }
@@ -59,16 +60,16 @@ public class GitCommandTest {
         @Test
         void freshCloneIsNonShallowWithoutWorkingCopy() {
             assertWorkingCopyNotCheckedOut();
-            Assertions.assertFalse(git.isShallow());
-            Assertions.assertTrue(git.containsRevisionInBranch(REVISION_4));
-            Assertions.assertFalse(git.containsRevisionInBranch(NON_EXISTENT_REVISION));
+            assertFalse(git.isShallow());
+            assertTrue(git.containsRevisionInBranch(REVISION_4));
+            assertFalse(git.containsRevisionInBranch(NON_EXISTENT_REVISION));
         }
 
         @Test
         void freshCloneOnAgentSideShouldHaveWorkingCopyCheckedOut() throws IOException {
             InMemoryStreamConsumer output = inMemoryConsumer();
             File workingDir = createTempWorkingDirectory();
-            GitCommand git = new GitCommand(null, workingDir, GitMaterialConfig.DEFAULT_BRANCH, false, null);
+            GitCommand git = new GitCommand(null, workingDir, GitMaterialConfig.DEFAULT_BRANCH, null);
 
             git.clone(output, repoUrl);
 
@@ -79,13 +80,12 @@ public class GitCommandTest {
         void shouldOnlyCloneLimitedRevisionsIfDepthSpecified() {
             FileUtils.deleteQuietly(this.gitLocalRepoDir);
             git.clone(inMemoryConsumer(), repoUrl, 2);
-            Assertions.assertTrue(git.isShallow());
-            Assertions.assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_4));
-            Assertions.assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_3));
-            // can not assert on revision_2, because on old version of git (1.7)
-            // depth '2' actually clone 3 revisions
-            Assertions.assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
-            Assertions.assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+            assertTrue(git.isShallow());
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_4));
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_3));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_2));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
 
         }
 
@@ -94,25 +94,44 @@ public class GitCommandTest {
             FileUtils.deleteQuietly(this.gitLocalRepoDir);
             git.clone(inMemoryConsumer(), repoUrl, 2);
             git.unshallow(inMemoryConsumer(), 3);
-            Assertions.assertTrue(git.isShallow());
-            Assertions.assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_2));
-            // can not assert on revision_1, because on old version of git (1.7)
-            // depth '3' actually clone 4 revisions
-            Assertions.assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+            assertTrue(git.isShallow());
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_2));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
 
             git.unshallow(inMemoryConsumer(), Integer.MAX_VALUE);
-            Assertions.assertFalse(git.isShallow());
+            assertFalse(git.isShallow());
 
-            Assertions.assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
         }
 
         @Test
-        void deepenFetchesCommitsPastTheCurrentShallowBoundary() {
+        void deepenALocalRepoFromItsCurrentShallowBoundary() {
             FileUtils.deleteQuietly(this.gitLocalRepoDir);
             git.clone(inMemoryConsumer(), repoUrl, 2);
             git.deepen(inMemoryConsumer(), 2);
-            Assertions.assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
-            Assertions.assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+            assertTrue(git.isShallow());
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+
+            // unlike unshallow with an absolute depth (counted from the tip), deepen never makes the clone shallower
+            git.deepen(inMemoryConsumer(), 1);
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_1));
+            assertTrue(git.containsRevisionInBranch(GitTestRepo.REVISION_0));
+        }
+
+        @Test
+        void deepenFailureShouldBeNonFatalSoCallersCanFallBackToFullUnshallow() {
+            FileUtils.deleteQuietly(this.gitLocalRepoDir);
+            git.clone(inMemoryConsumer(), repoUrl, 2);
+            CommandLine.createCommandLine("git").withEncoding(UTF_8).withWorkingDir(gitLocalRepoDir)
+                .withArgs("config", "remote.origin.url", new File(gitLocalRepoDir.getParentFile(), "does-not-exist").toURI().toString())
+                .runOrBomb(new NamedProcessTag("break remote"));
+
+            git.deepen(inMemoryConsumer(), 2);
+
+            assertTrue(git.isShallow());
+            assertFalse(git.containsRevisionInBranch(GitTestRepo.REVISION_2));
         }
 
         @Test
@@ -125,7 +144,7 @@ public class GitCommandTest {
 
         @Test
         void shouldRetrieveRemoteRepoValue() {
-            Assertions.assertTrue(git.workingRepositoryUrl().originalArgument().startsWith(repoUrl));
+            assertTrue(git.workingRepositoryUrl().originalArgument().startsWith(repoUrl));
         }
 
         @Test
@@ -280,10 +299,12 @@ public class GitCommandTest {
         }
 
         private String git(File cwd, String... args) {
-            return CommandLine.createCommandLine("git").
-                    withEncoding(UTF_8).
-                    withWorkingDir(cwd).
-                    withArgs(args).runOrBomb(new NamedProcessTag(null)).outputAsString();
+            return CommandLine.createCommandLine("git")
+                .withEncoding(UTF_8)
+                .withWorkingDir(cwd)
+                .withArgs(args)
+                .runOrBomb(new NamedProcessTag(null))
+                .outputAsString();
         }
     }
 

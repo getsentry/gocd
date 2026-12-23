@@ -24,10 +24,9 @@ import com.thoughtworks.go.server.service.result.LocalizedOperationResult;
 
 import static com.thoughtworks.go.serverhealth.HealthStateType.forbidden;
 
-
 public class CreateTemplateConfigCommand extends TemplateConfigCommand {
 
-    private SecurityService securityService;
+    private final SecurityService securityService;
 
     public CreateTemplateConfigCommand(PipelineTemplateConfig templateConfig, Username currentUser, SecurityService securityService, LocalizedOperationResult result, ExternalArtifactsService externalArtifactsService) {
         super(templateConfig, result, currentUser, externalArtifactsService);
@@ -36,7 +35,7 @@ public class CreateTemplateConfigCommand extends TemplateConfigCommand {
 
     @Override
     public void update(CruiseConfig modifiedConfig) {
-        if (securityService.isUserGroupAdmin(currentUser)) {
+        if (securityService.isConfiguredAsAdminOfSomeGroup(currentUser)) {
             templateConfig.setAuthorization(new Authorization(new AdminsConfig(new AdminUser(currentUser.getUsername()))));
         }
         modifiedConfig.addTemplate(templateConfig);
@@ -49,7 +48,7 @@ public class CreateTemplateConfigCommand extends TemplateConfigCommand {
 
     @Override
     public boolean canContinue(CruiseConfig cruiseConfig) {
-        if (!(securityService.isUserAdmin(currentUser) || securityService.isUserGroupAdmin(currentUser))) {
+        if (!(securityService.hasAdminPermission(currentUser) || securityService.isConfiguredAsAdminOfSomeGroup(currentUser))) {
             result.forbidden(EntityType.Template.forbiddenToEdit(templateConfig.name(), currentUser.getUsername()), forbidden());
             return false;
         }

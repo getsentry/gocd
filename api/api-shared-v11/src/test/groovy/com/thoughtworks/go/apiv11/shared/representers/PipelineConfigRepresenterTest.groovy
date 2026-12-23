@@ -40,6 +40,7 @@ import org.mockito.quality.Strictness
 
 import static com.thoughtworks.go.CurrentGoCDVersion.apiDocsUrl
 import static com.thoughtworks.go.api.base.JsonUtils.toObject
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis
 import static com.thoughtworks.go.helper.MaterialConfigsMother.git
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import static org.junit.jupiter.api.Assertions.*
@@ -114,9 +115,9 @@ class PipelineConfigRepresenterTest {
       ]
 
     static def pipelineWithTemplate() {
-      def pipelineConfig = new PipelineConfig(new CaseInsensitiveString('wunderbar'), '${COUNT}', null, true, MaterialConfigsMother.defaultMaterialConfigs(), new ArrayList())
+      def pipelineConfig = new PipelineConfig(cis('wunderbar'), '${COUNT}', null, true, MaterialConfigsMother.defaultMaterialConfigs(), new ArrayList())
       pipelineConfig.setOrigin(new FileConfigOrigin())
-      pipelineConfig.setTemplateName(new CaseInsensitiveString('template1'))
+      pipelineConfig.setTemplateName(cis('template1'))
       return pipelineConfig
     }
   }
@@ -198,8 +199,8 @@ class PipelineConfigRepresenterTest {
       ])
 
       def pipelineConfig = PipelineConfigRepresenter.fromJSON(jsonReader, new ConfigHelperOptions(mock(BasicCruiseConfig.class), passwordDeserializer))
-      assertEquals('plain', pipelineConfig.getVariables().get(0).name)
-      assertEquals('secure', pipelineConfig.getVariables().get(1).name)
+      assertEquals('plain', pipelineConfig.getVariables().getFirst().name)
+      assertEquals('secure', pipelineConfig.getVariables().getLast().name)
     }
 
     @Test
@@ -226,8 +227,8 @@ class PipelineConfigRepresenterTest {
       ])
 
       def pipelineConfig = PipelineConfigRepresenter.fromJSON(jsonReader, new ConfigHelperOptions(mock(BasicCruiseConfig.class), passwordDeserializer))
-      assertEquals('command', pipelineConfig.getParams().get(0).name)
-      assertEquals('command', pipelineConfig.getParams().get(1).name)
+      assertEquals('command', pipelineConfig.getParams().getFirst().name)
+      assertEquals('command', pipelineConfig.getParams().getLast().name)
     }
 
     @Test
@@ -241,7 +242,7 @@ class PipelineConfigRepresenterTest {
     }
 
     @Test
-    void 'should convert pipeline hash with materials  to PipelineConfig'() {
+    void 'should convert pipeline hash with materials to PipelineConfig'() {
       def jsonReader = GsonTransformer.instance.jsonReaderFrom([
         materials:
           [
@@ -249,14 +250,13 @@ class PipelineConfigRepresenterTest {
               type      : 'git',
               attributes:
                 [
-                  url             : 'http://user:password@funk.com/blank',
+                  url             : 'http://user:******@funk.com/blank',
                   destination     : 'destination',
                   filter          :
                     [
                       ignore: ['**/*.html', '**/', 'foobar', '/']
                     ],
                   branch          : 'branch',
-                  submodule_folder: 'sub_module_folder',
                   name            : 'AwesomeGitMaterial',
                   auto_update     : false
                 ]
@@ -286,8 +286,8 @@ class PipelineConfigRepresenterTest {
       def map = new ConfigHelperOptions(mock(BasicCruiseConfig.class), passwordDeserializer)
       def pipelineConfig = PipelineConfigRepresenter.fromJSON(jsonReader, map)
 
-      assertEquals('GitMaterial', pipelineConfig.materialConfigs().get(0).type)
-      assertEquals('SvnMaterial', pipelineConfig.materialConfigs().get(1).type)
+      assertEquals('GitMaterial', pipelineConfig.materialConfigs().getFirst().type)
+      assertEquals('SvnMaterial', pipelineConfig.materialConfigs().getLast().type)
     }
 
     @Test
@@ -364,10 +364,10 @@ class PipelineConfigRepresenterTest {
       ])
       def pipelineConfig = PipelineConfigRepresenter.fromJSON(jsonReader, new ConfigHelperOptions(mock(BasicCruiseConfig.class), passwordDeserializer))
 
-      assertEquals('stage1', pipelineConfig.getStages().get(0).name().toString())
-      assertEquals('some-job', pipelineConfig.getStages().first().getJobs().get(0).name().toString())
-      assertEquals('plain', pipelineConfig.getStages().first().getVariables().get(0).name)
-      assertEquals('secure', pipelineConfig.getStages().first().getVariables().get(1).name)
+      assertEquals('stage1', pipelineConfig.getStages().getFirst().name().toString())
+      assertEquals('some-job', pipelineConfig.getStages().getFirst().getJobs().getFirst().name().toString())
+      assertEquals('plain', pipelineConfig.getStages().getFirst().getVariables().getFirst().name)
+      assertEquals('secure', pipelineConfig.getStages().getFirst().getVariables().getLast().name)
     }
 
     @Test
@@ -451,7 +451,7 @@ class PipelineConfigRepresenterTest {
 
     @Test
     void 'should convert a pipeline config with a lock to a hash'() {
-      def pipelineConfig = new PipelineConfig(new CaseInsensitiveString('wunderbar'), '${COUNT}', null, true, MaterialConfigsMother.defaultMaterialConfigs(), new ArrayList())
+      def pipelineConfig = new PipelineConfig(cis('wunderbar'), '${COUNT}', null, true, MaterialConfigsMother.defaultMaterialConfigs(), new ArrayList())
       pipelineConfig.setLockBehaviorIfNecessary(PipelineConfig.LOCK_VALUE_UNLOCK_WHEN_FINISHED)
       pipelineConfig.setOrigin(new FileConfigOrigin())
       def actualJson = toObject({ PipelineConfigRepresenter.toJSON(it, pipelineConfig, 'default') })
@@ -462,7 +462,7 @@ class PipelineConfigRepresenterTest {
 
     @Test
     void 'should render errors'() {
-      def pipelineConfig = new PipelineConfig(new CaseInsensitiveString('wunderbar'), '', '', true, null, new ArrayList())
+      def pipelineConfig = new PipelineConfig(cis('wunderbar'), '', '', true, null, new ArrayList())
       pipelineConfig.setOrigin(new FileConfigOrigin())
       def config = new BasicCruiseConfig(new BasicPipelineConfigs('grp', new Authorization(), pipelineConfig))
 
@@ -572,7 +572,7 @@ class PipelineConfigRepresenterTest {
           type: 'svn', attributes: [url: 'http://some/svn/url', destination: 'svnDir', filter: null, invert_filter: false, name: 'http___some_svn_url', auto_update: true, check_externals: false]
         ],
         [
-          type  : 'git', attributes: [url: null, destination: null, filter: null, invert_filter: false, name: null, auto_update: true, branch: 'master', submodule_folder: null, shallow_clone: false],
+          type  : 'git', attributes: [url: null, destination: null, filter: null, invert_filter: false, name: null, auto_update: true, branch: 'master', shallow_clone: false],
           errors: [destination: ['Destination directory is required when a pipeline has multiple SCM materials.'], url: ['URL cannot be blank']]
         ]
       ],
@@ -598,7 +598,7 @@ class PipelineConfigRepresenterTest {
     git.setFolder(null)
     materialConfigs.add(git)
 
-    def pipelineConfig = new PipelineConfig(new CaseInsensitiveString('wunderbar'), 'foo-1.0.${COUNT}-${svn}', '0 0 22 ? * MON-FRI', true, materialConfigs, new ArrayList())
+    def pipelineConfig = new PipelineConfig(cis('wunderbar'), 'foo-1.0.${COUNT}-${svn}', '0 0 22 ? * MON-FRI', true, materialConfigs, new ArrayList())
     pipelineConfig.addParam(new ParamConfig(null, 'echo'))
     pipelineConfig.addEnvironmentVariable('', '')
     pipelineConfig.add(StageConfigMother.stageConfig('stage1'))
@@ -611,7 +611,7 @@ class PipelineConfigRepresenterTest {
 
   static def getPipelineConfig() {
     def materialConfigs = MaterialConfigsMother.defaultMaterialConfigs()
-    def pipelineConfig = new PipelineConfig(new CaseInsensitiveString('wunderbar'), 'foo-1.0.${COUNT}-${svn}', '0 0 22 ? * MON-FRI', true, materialConfigs, new ArrayList())
+    def pipelineConfig = new PipelineConfig(cis('wunderbar'), 'foo-1.0.${COUNT}-${svn}', '0 0 22 ? * MON-FRI', true, materialConfigs, new ArrayList())
     pipelineConfig.setVariables(EnvironmentVariablesConfigMother.environmentVariables())
     pipelineConfig.addParam(new ParamConfig('COMMAND', 'echo'))
     pipelineConfig.addParam(new ParamConfig('WORKING_DIR', '/repo/branch'))

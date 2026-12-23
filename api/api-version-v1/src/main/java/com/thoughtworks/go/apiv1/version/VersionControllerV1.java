@@ -18,17 +18,17 @@ package com.thoughtworks.go.apiv1.version;
 import com.thoughtworks.go.CurrentGoCDVersion;
 import com.thoughtworks.go.api.ApiController;
 import com.thoughtworks.go.api.ApiVersion;
+import com.thoughtworks.go.spark.GlobalExceptionMapper;
 import com.thoughtworks.go.spark.Routes;
 import com.thoughtworks.go.spark.spring.SparkSpringController;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import spark.Request;
 import spark.Response;
-import spark.Spark;
 
 import java.io.IOException;
 
-import static spark.Spark.path;
+import static spark.Spark.*;
 
 @Component
 public class VersionControllerV1 extends ApiController implements SparkSpringController {
@@ -44,8 +44,10 @@ public class VersionControllerV1 extends ApiController implements SparkSpringCon
     }
 
     @Override
-    public void setupRoutes() {
-        path(controllerBasePath(), () -> Spark.get("", mimeType, this::show));
+    public void setupRoutes(GlobalExceptionMapper exceptionMapper) {
+        path(controllerBasePath(), () -> {
+            get("", mimeType, this::show);
+        });
     }
 
     public String show(Request req, Response res) throws IOException {

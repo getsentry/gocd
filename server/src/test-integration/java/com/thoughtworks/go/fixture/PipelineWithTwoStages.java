@@ -15,7 +15,6 @@
  */
 package com.thoughtworks.go.fixture;
 
-import com.thoughtworks.go.config.CaseInsensitiveString;
 import com.thoughtworks.go.config.PipelineConfig;
 import com.thoughtworks.go.config.PipelineConfigs;
 import com.thoughtworks.go.config.StageConfig;
@@ -34,25 +33,28 @@ import com.thoughtworks.go.helper.SvnTestRepo;
 import com.thoughtworks.go.helper.TestRepo;
 import com.thoughtworks.go.server.dao.DatabaseAccessHelper;
 import com.thoughtworks.go.server.persistence.MaterialRepository;
-import com.thoughtworks.go.server.service.InstanceFactory;
 import com.thoughtworks.go.server.transaction.TransactionTemplate;
 import com.thoughtworks.go.util.GoConfigFileHelper;
 import com.thoughtworks.go.util.TempDirUtils;
 import com.thoughtworks.go.util.TimeProvider;
+import org.zeroturnaround.exec.ProcessExecutor;
+import org.zeroturnaround.exec.ProcessResult;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis;
 import static com.thoughtworks.go.helper.ModificationsMother.modifySomeFiles;
-import static com.thoughtworks.go.util.CommandUtils.exec;
 import static com.thoughtworks.go.util.ExceptionUtils.bomb;
 import static com.thoughtworks.go.util.ExceptionUtils.bombIf;
 import static com.thoughtworks.go.util.command.ProcessOutputStreamConsumer.inMemoryConsumer;
+import static org.assertj.core.api.Assertions.assertThat;
 
-public class PipelineWithTwoStages implements PreCondition {
+public class PipelineWithTwoStages {
     private SvnCommand svnClient;
     public String groupName = PipelineConfigs.DEFAULT_GROUP;
     public final String pipelineName;
@@ -99,16 +101,10 @@ public class PipelineWithTwoStages implements PreCondition {
         return this;
     }
 
-
     public Material getMaterial() {
-        try {
-            return new SvnMaterial(svnClient);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        return new SvnMaterial(svnClient);
     }
 
-    @Override
     public void onSetUp() throws Exception {
         configHelper.onSetUp();
 
@@ -120,8 +116,8 @@ public class PipelineWithTwoStages implements PreCondition {
         svnClient = new SvnCommand(null, svnTestRepo.projectRepositoryUrl());
 
         MaterialConfigs materialConfigs = MaterialConfigsMother.mockMaterialConfigs(svnTestRepo.projectRepositoryUrl());
-        SvnMaterialConfig svnMaterialConfig = (SvnMaterialConfig) materialConfigs.first();
-        svnMaterialConfig.setName(new CaseInsensitiveString(DEFAULT_MATERIAL));
+        SvnMaterialConfig svnMaterialConfig = (SvnMaterialConfig) materialConfigs.getFirst();
+        svnMaterialConfig.setName(cis(DEFAULT_MATERIAL));
         svnMaterialConfig.setConfigAttributes(Map.of(ScmMaterialConfig.FOLDER, "default-folder"));
         configHelper.addPipelineWithGroup(groupName, pipelineName, materialConfigs, devStage, jobsOfDevStage);
         configHelper.addStageToPipeline(pipelineName, ftStage, JOB_FOR_FT_STAGE);
@@ -129,7 +125,6 @@ public class PipelineWithTwoStages implements PreCondition {
         dbHelper.onSetUp();
     }
 
-    @Override
     public void onTearDown() throws Exception {
         dbHelper.onTearDown();
         configHelper.onTearDown();
@@ -151,15 +146,15 @@ public class PipelineWithTwoStages implements PreCondition {
     }
 
     public PipelineConfig pipelineConfig() {
-        return configHelper.currentConfig().pipelineConfigByName(new CaseInsensitiveString(pipelineName));
+        return configHelper.currentConfig().pipelineConfigByName(cis(pipelineName));
     }
 
     public StageConfig devStage() {
-        return pipelineConfig().findBy(new CaseInsensitiveString(devStage));
+        return pipelineConfig().findBy(cis(devStage));
     }
 
     public StageConfig ftStage() {
-        return pipelineConfig().findBy(new CaseInsensitiveString(ftStage));
+        return pipelineConfig().findBy(cis(ftStage));
     }
 
     public Pipeline createPipelineWithFirstStageScheduled() {
@@ -194,7 +189,7 @@ public class PipelineWithTwoStages implements PreCondition {
     public Pipeline createPipelineWithFirstStagePassedAndSecondStageRunning() {
         Pipeline pipeline = createPipelineWithFirstStageScheduled();
         dbHelper.passStage(pipeline.getFirstStage());
-        dbHelper.scheduleStage(pipeline, pipelineConfig().findBy(new CaseInsensitiveString(ftStage)));
+        dbHelper.scheduleStage(pipeline, pipelineConfig().findBy(cis(ftStage)));
         return dbHelper.getPipelineDao().mostRecentPipeline(pipeline.getName());
     }
 
@@ -222,17 +217,7 @@ public class PipelineWithTwoStages implements PreCondition {
     }
 
     private Pipeline latestPipelineWithIdentifiers() {
-        Pipeline pipeline;
-        pipeline = dbHelper.getPipelineDao().mostRecentPipeline(pipelineName);
-
-        //TODO: #2318 - pipeline loaded from DB should contain identifiers
-        for (Stage stage : pipeline.getStages()) {
-            stage.setIdentifier(new StageIdentifier(pipeline, stage));
-            for (JobInstance jobInstance : stage.getJobInstances()) {
-                jobInstance.setIdentifier(new JobIdentifier(pipeline, stage, jobInstance));
-            }
-        }
-        return pipeline;
+        return dbHelper.getPipelineDao().mostRecentPipeline(pipelineName);
     }
 
     protected void scheduleAndCompleteFollowingStages(Pipeline pipeline, JobResult result) {
@@ -249,9 +234,21 @@ public class PipelineWithTwoStages implements PreCondition {
 
         try {
             newFile.createNewFile();
-            exec("svn", "add", newFile.getAbsolutePath());
-            exec("svn", "ci", "-m \"test\"", newFile.getAbsolutePath());
+            exec(workingFolder, "svn", "add", newFile.getPath());
+            exec(workingFolder, "svn", "ci", "-m \"test\"", newFile.getPath());
         } catch (IOException e) {
+            bomb(e);
+        }
+    }
+
+    private void exec(File workingDir, String... command) {
+        try {
+            ProcessResult result = new ProcessExecutor().directory(workingDir).command(command).readOutput(true).execute();
+
+            assertThat(result.getExitValue())
+                .as("output:\n%s", result.outputUTF8())
+                .isZero();
+        } catch (IOException | InterruptedException | TimeoutException e) {
             bomb(e);
         }
     }
@@ -263,11 +260,7 @@ public class PipelineWithTwoStages implements PreCondition {
         }
     }
 
-    public String pipelineLabel() {
-        return dbHelper.getPipelineDao().mostRecentPipeline(pipelineName).getLabel();
-    }
-
-    public Integer pipelineCounter() {
+    public int pipelineCounter() {
         return dbHelper.getPipelineDao().mostRecentPipeline(pipelineName).getCounter();
     }
 

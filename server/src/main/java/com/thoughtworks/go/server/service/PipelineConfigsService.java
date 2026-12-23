@@ -32,6 +32,7 @@ import com.thoughtworks.go.server.service.result.HttpLocalizedOperationResult;
 import com.thoughtworks.go.server.service.result.LocalizedOperationResult;
 import com.thoughtworks.go.serverhealth.HealthStateScope;
 import com.thoughtworks.go.serverhealth.HealthStateType;
+import org.jdom2.JDOMException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static com.thoughtworks.go.i18n.LocalizedMessage.entityConfigValidationFailed;
 import static com.thoughtworks.go.i18n.LocalizedMessage.saveFailedWithReason;
@@ -49,23 +51,21 @@ public class PipelineConfigsService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PipelineConfigsService.class);
 
     private final GoConfigService goConfigService;
-    private final ConfigCache configCache;
     private final ConfigElementImplementationRegistry registry;
     private final SecurityService securityService;
     private final EntityHashingService entityHashingService;
     private final MagicalGoConfigXmlLoader magicalGoConfigXmlLoader;
 
     @Autowired
-    public PipelineConfigsService(ConfigCache configCache, ConfigElementImplementationRegistry registry, GoConfigService goConfigService, SecurityService securityService, EntityHashingService entityHashingService) {
+    public PipelineConfigsService(ConfigElementImplementationRegistry registry, GoConfigService goConfigService, SecurityService securityService, EntityHashingService entityHashingService) {
         this.goConfigService = goConfigService;
-        this.configCache = configCache;
         this.registry = registry;
         this.securityService = securityService;
         this.entityHashingService = entityHashingService;
-        this.magicalGoConfigXmlLoader = new MagicalGoConfigXmlLoader(configCache, registry);
+        this.magicalGoConfigXmlLoader = new MagicalGoConfigXmlLoader(registry);
     }
 
-    public GoConfigOperationalResponse<PipelineConfigs> updateXml(String groupName, String xmlPartial, final String md5, Username username, HttpLocalizedOperationResult result) throws Exception {
+    public GoConfigOperationalResponse<PipelineConfigs> updateXml(String groupName, String xmlPartial, final String md5, Username username, HttpLocalizedOperationResult result) throws JDOMException {
         if (!userHasPermissions(username, groupName, result)) {
             return new GoConfigOperationalResponse<>(GoConfigValidity.valid(), null);
         }
@@ -85,7 +85,7 @@ public class PipelineConfigsService {
         if (!userHasPermissions(username, groupName, result)) {
             return null;
         }
-        return new MagicalGoConfigXmlWriter(configCache, registry).toXmlPartial(getConfig(groupName));
+        return new MagicalGoConfigXmlWriter(registry).toXmlPartial(getConfig(groupName));
     }
 
     private void handleError(String groupName, GoConfigValidity.InvalidGoConfig goConfigValidity, HttpLocalizedOperationResult result) {
@@ -104,7 +104,7 @@ public class PipelineConfigsService {
     public List<PipelineConfigs> getGroupsForUser(String userName) {
         List<PipelineConfigs> pipelineGroups = new ArrayList<>();
         for (PipelineConfigs pipelineGroup : goConfigService.groups()) {
-            if (securityService.hasViewPermissionForGroup(userName, pipelineGroup.getGroup())) {
+            if (securityService.hasViewPermissionForGroup(new Username(userName), pipelineGroup.getGroup())) {
                 pipelineGroups.add(pipelineGroup);
             }
         }
@@ -119,7 +119,9 @@ public class PipelineConfigsService {
                 if (!result.hasMessage()) {
                     result.unprocessableEntity(entityConfigValidationFailed(pipelineConfigs.getClass().getAnnotation(ConfigTag.class).value(), pipelineConfigs.getGroup(), e.getMessage()));
                 }
-            } else if (!(e instanceof ConfigUpdateCheckFailedException)) {
+            } else if (!(e instanceof ConfigUpdateCheckFailedException) && !result.hasMessage()) {
+                // A command that already recorded a specific 4xx (e.g. notFound/unprocessableEntity) before aborting
+                // must not have it clobbered by a generic 500; only genuine, un-described failures become 500.
                 LOGGER.error(e.getMessage(), e);
                 result.internalServerError(saveFailedWithReason(e.getMessage()));
             }
@@ -146,16 +148,14 @@ public class PipelineConfigsService {
     }
 
     private boolean userHasPermissions(Username username, String groupName, HttpLocalizedOperationResult result) {
-        try {
-            if (!securityService.isUserAdminOfGroup(username.getUsername(), groupName)) {
-                result.forbidden(EntityType.PipelineGroup.forbiddenToEdit(groupName, username.getUsername()), forbiddenForGroup(groupName));
-                return false;
+        Optional<SecurityService.Denial> denial = securityService.deniedAdminForGroup(username, groupName);
+        denial.ifPresent(d -> {
+            switch (d) {
+                case FORBIDDEN -> result.forbidden(EntityType.PipelineGroup.forbiddenToEdit(groupName, username.getUsername()), forbiddenForGroup(groupName));
+                case NOT_FOUND -> result.notFound(EntityType.PipelineGroup.notFoundMessage(groupName), HealthStateType.general(HealthStateScope.forGroup(groupName)));
             }
-        } catch (Exception e) {
-            result.notFound(EntityType.PipelineGroup.notFoundMessage(groupName), HealthStateType.general(HealthStateScope.forGroup(groupName)));
-            return false;
-        }
-        return true;
+        });
+        return denial.isEmpty();
     }
 
     private String updateFailedMessage(String groupName, String message) {

@@ -24,21 +24,50 @@ describe ApplicationController do
   end
 
   describe "error_handling" do
-    before do
-      class << controller
-        include ActionRescue
+    controller(ApplicationController) do
+      include ActionRescue
+
+      def index
+        case params[:error]
+        when 'ruby' then raise 'ruby boom'
+        when 'java' then raise java.lang.IllegalStateException.new('java boom')
+        when 'csrf' then raise ActionController::InvalidAuthenticityToken
+        when 'param' then raise ActionController::ParameterMissing.new(:missing)
+        end
       end
     end
 
-    it "should handle InvalidAuthenticityToken by redirecting to root_url" do
-      exception = ActionController::InvalidAuthenticityToken.new
-      expect(exception).to receive(:backtrace).and_return([])
-      nil.bomb rescue exception
+    it "should render the error page for ruby exceptions" do
+      expect(Rails.logger).to receive(:error).with(/ruby boom/)
+      get :index, params: {error: 'ruby'}
 
-      expect(Rails.logger).to receive(:error).with(anything)
-      expect(controller).to receive(:redirect_to).with(:root)
+      expect(response.status).to eq(500)
+      expect(response).to render_template('shared/error')
+      expect(assigns[:message]).to eq('Server error occurred. Check log for details.')
+    end
 
-      controller.rescue_action(exception)
+    it "should render the error page for java exceptions" do
+      expect(Rails.logger).to receive(:error).with(/java.lang.IllegalStateException: java boom/)
+      get :index, params: {error: 'java'}
+
+      expect(response.status).to eq(500)
+      expect(response).to render_template('shared/error')
+    end
+
+    it "should render the error page with the Rails status for client errors" do
+      expect(Rails.logger).not_to receive(:error)
+      get :index, params: {error: 'csrf'}
+
+      expect(response.status).to eq(422)
+      expect(response).to render_template('shared/error')
+      expect(assigns[:message]).to eq('Unprocessable Content. Please reload the page and try again.')
+    end
+
+    it "should render the error page with bad request for missing params" do
+      get :index, params: {error: 'param'}
+
+      expect(response.status).to eq(400)
+      expect(response).to render_template('shared/error')
     end
   end
 
@@ -71,39 +100,6 @@ describe ApplicationController do
 
     it "should load flash_message_service" do
       expect(controller.flash_message_service).to be_a(com.thoughtworks.go.server.web.FlashMessageService)
-    end
-  end
-
-  describe "default_as_empty_list" do
-    it "should default given params as empty list only if not given" do
-      @controller.params = HashWithIndifferentAccess.new
-      @controller.params[:default_as_empty_list] = ["foo", "bar>baz", "quux>bang>boom", "user>name", "hello"]
-      @controller.params[:hi] = "bye"
-      @controller.params[:hello] = "world"
-      @controller.params[:user] = {:name => "foo"}
-      expect(@controller.send(:default_as_empty_list)).to be_truthy
-      expect(@controller.params).to eq(HashWithIndifferentAccess.new({:hi => "bye", :hello => "world", :user => {:name => "foo"}, :foo => [], :bar => {:baz => []}, :quux => {:bang => {:boom => []}}}))
-    end
-
-    it "should always return true, because it needs to be used as a filter" do
-      expect(@controller.send(:default_as_empty_list)).to eq(true)
-      @controller.params[:default_as_empty_list] = ["foo", "bar>baz"]
-      @controller.params[:hello] = "world"
-      expect(@controller.send(:default_as_empty_list)).to eq(true)
-    end
-  end
-
-  describe "do for every request" do
-    controller do
-      def index
-        render plain: "Hello"
-      end
-    end
-
-    it "should populate the config file validity for every request" do
-      get :index
-
-      expect(assigns[:config_valid]).to eq(true)
     end
   end
 
@@ -151,37 +147,6 @@ describe ApplicationController do
       controller.instance_variable_set('@user', "foo")
       expect(controller.current_user).to eq("foo")
     end
-
-    describe "requiring full path" do
-      before(:each) do
-        draw_test_controller_route
-      end
-
-      # Fake that part of a Rails model object that is needed by url_for.
-      class TestObject
-        include ActiveModel::Model
-
-        def id
-          self
-        end
-
-        def persisted?
-          true
-        end
-      end
-
-      it "should cache the url if options is an active-record object" do
-        obj = TestObject.new
-
-        def controller.test_object_url(*args)
-          raise 'should not invoke this, because it is stubbed!'
-        end
-
-        expect(controller).to receive(:test_object_url).with(obj).and_return("some-url")
-        expect(controller.url_for(obj)).to eq("some-url")
-      end
-    end
-
 
     describe "url cache" do
       before do

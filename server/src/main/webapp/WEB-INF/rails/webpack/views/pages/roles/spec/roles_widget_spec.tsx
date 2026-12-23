@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import * as s from "helpers/string-plus";
 import m from "mithril";
 import {AuthConfigs} from "models/auth_configs/auth_configs";
 import {TestData} from "models/auth_configs/spec/test_data";
 import {GoCDRole, PluginRole, Role, Roles} from "models/roles/roles";
 import {PluginInfo, PluginInfos} from "models/shared/plugin_infos_new/plugin_info";
 import {AuthorizationPluginInfo} from "models/shared/plugin_infos_new/spec/test_data";
-import s from "underscore.string";
 import {RolesWidget} from "views/pages/roles/roles_widget";
 import {RolesTestData} from "views/pages/roles/spec/test_data";
 import {TestHelper} from "views/pages/spec/test_helper";
@@ -54,7 +54,7 @@ describe("RolesWidgetSpec", () => {
 
     expect(helper.byTestId("role-widget")).toBeFalsy();
     expect(helper.byTestId("role-config-info")).toBeInDOM();
-    expect(infoElements[0].textContent).toEqual("Click on \"Add\" to add new role configuration.");
+    expect(infoElements[0].textContent).toEqual('Click on "Create Role" to add new role configuration.');
     expect(infoElements[1].textContent).toEqual("A role configuration is used to define a group of users, along with the access permissions, who perform similar tasks. You can read more about roles based access control in GoCD from here.");
   });
 

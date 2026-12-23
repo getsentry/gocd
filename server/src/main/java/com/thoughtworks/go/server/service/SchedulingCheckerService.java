@@ -33,6 +33,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis;
+
 @Service
 public class SchedulingCheckerService {
     private final GoConfigService goConfigService;
@@ -43,7 +45,7 @@ public class SchedulingCheckerService {
     private final PipelineScheduleQueue pipelineScheduleQueue;
     private final PipelineService pipelineService;
     private final OutOfDiskSpaceChecker outOfDiskSpaceChecker;
-    private PipelinePauseService pipelinePauseService;
+    private final PipelinePauseService pipelinePauseService;
 
     @Autowired
     public SchedulingCheckerService(GoConfigService goConfigService,
@@ -63,20 +65,10 @@ public class SchedulingCheckerService {
         this.outOfDiskSpaceChecker = outOfDiskSpaceChecker;
     }
 
-    public boolean canTriggerManualPipeline(String pipelineName, String username, OperationResult result) {
-        PipelineConfig pipelineConfig = goConfigService.currentCruiseConfig().pipelineConfigByName(new CaseInsensitiveString(pipelineName));
-        return canTriggerManualPipeline(pipelineConfig, username, result);
-    }
-
     public boolean canTriggerManualPipeline(PipelineConfig pipelineConfig, String username, OperationResult result) {
         CompositeChecker checker = buildScheduleCheckers(List.of(manualTriggerCheckers(pipelineConfig, username), diskCheckers()));
         checker.check(result);
         return result.canContinue();
-    }
-
-    public void canTriggerPipelineWithTimer(String name, ServerHealthStateOperationResult result) {
-        PipelineConfig pipelineConfig = goConfigService.getCurrentConfig().pipelineConfigByName(new CaseInsensitiveString(name));
-        canTriggerPipelineWithTimer(pipelineConfig, result);
     }
 
     public void canTriggerPipelineWithTimer(PipelineConfig pipelineConfig, OperationResult operationResult) {
@@ -92,7 +84,7 @@ public class SchedulingCheckerService {
 
 
     public boolean canManuallyTrigger(String pipelineName, Username username) {
-        return canManuallyTrigger(goConfigService.pipelineConfigNamed(new CaseInsensitiveString(pipelineName)), CaseInsensitiveString.str(username.getUsername()),
+        return canManuallyTrigger(goConfigService.pipelineConfigNamed(cis(pipelineName)), CaseInsensitiveString.str(username.getUsername()),
                 new ServerHealthStateOperationResult());
     }
 
@@ -168,7 +160,7 @@ public class SchedulingCheckerService {
             return ScheduleStageResult.CanSchedule;
         }
         String pipelineName = pipeline.getName();
-        if (!goConfigService.hasPreviousStage(pipelineName, stageName)) {
+        if (goConfigService.isFirstStage(pipelineName, stageName)) {
             return ScheduleStageResult.CanSchedule;
         }
         CaseInsensitiveString previousStageName = goConfigService.previousStage(pipelineName, stageName).name();

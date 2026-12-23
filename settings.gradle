@@ -14,8 +14,39 @@
  * limitations under the License.
  */
 
-rootProject.name = 'gocd'
+pluginManagement {
+  repositories {
+    mavenCentral()
+    gradlePluginPortal()
+    mavenLocal()
+  }
+}
 
+def terracottaGroups = ['net.sf.ehcache', 'org.terracotta']
+def jitpackGroups = ['com.github.sbrannen']
+def excludeNicheGroups = { repo ->
+  repo.content {
+    terracottaGroups.each { excludeGroupAndSubgroups it }
+    jitpackGroups.each { excludeGroup it }
+  }
+}
+
+dependencyResolutionManagement {
+  repositories {
+    mavenCentral excludeNicheGroups
+    mavenLocal excludeNicheGroups
+    maven {
+      url = 'https://repo.terracotta.org/maven2/' // Needed for later ehcache repos
+      content { terracottaGroups.each { includeGroupAndSubgroups it } }
+    }
+    maven {
+      url = 'https://jitpack.io' // Needed for spring-test-junit5 and jruby-rack
+      content { jitpackGroups.each { includeGroup it } }
+    }
+  }
+}
+
+rootProject.name = 'gocd'
 enableFeaturePreview('GROOVY_COMPILATION_AVOIDANCE')
 
 include ':agent'
@@ -95,7 +126,6 @@ include ':api:api-template-config-v7'
 include ':api:api-user-representers-v1'
 include ':api:api-user-search-v1'
 include ':api:api-users-v3'
-include ':api:api-version-infos-v1'
 include ':api:api-version-v1'
 include ':api:api-webhook-v1'
 include ':app-server'
@@ -126,7 +156,6 @@ include ':plugin-infra:go-plugin-domain'
 include ':plugin-infra:go-plugin-infra'
 include ':plugin-infra:plugin-metadata-store'
 include ':rack_hack'
-include ':release'
 include ':server'
 include ':server-launcher'
 include ':spark:spark-base'
@@ -134,9 +163,8 @@ include ':spark:spark-spa'
 include ':test:http-mocks'
 include ':test:test-agent'
 include ':test:test-utils'
-include ':tfs-impl:tfs-impl-14'
+include ':tfs-impl-14'
 include ':tw-go-plugins'
 include ':util'
 
 apply from: 'settings-docker.gradle'
-

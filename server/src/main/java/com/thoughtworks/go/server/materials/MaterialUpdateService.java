@@ -44,15 +44,18 @@ import com.thoughtworks.go.serverhealth.ServerHealthService;
 import com.thoughtworks.go.util.MaterialFingerprintTag;
 import com.thoughtworks.go.util.ProcessManager;
 import com.thoughtworks.go.util.SystemEnvironment;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.TestOnly;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -64,6 +67,7 @@ import static com.thoughtworks.go.serverhealth.ServerHealthState.warning;
  */
 @Service
 public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCompletedMessage>, ConfigChangedListener {
+    public static final String POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE = "post_commit_hook_material_type";
     private static final Logger LOGGER = LoggerFactory.getLogger(MaterialUpdateService.class);
 
     private final MaterialUpdateQueue updateQueue;
@@ -75,16 +79,15 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
     private final GoConfigWatchList watchList;
     private final GoConfigService goConfigService;
     private final SystemEnvironment systemEnvironment;
-    private ServerHealthService serverHealthService;
+    private final ServerHealthService serverHealthService;
 
-    private ConcurrentMap<Material, Date> inProgress = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Material, Date> inProgress = new ConcurrentHashMap<>();
 
     private final PostCommitHookMaterialTypeResolver postCommitHookMaterialType;
     private final MDUPerformanceLogger mduPerformanceLogger;
     private final MaterialConfigConverter materialConfigConverter;
     private final Set<MaterialSource> materialSources = new HashSet<>();
-    private final Set<MaterialUpdateCompleteListener> materialUpdateCompleteListeners = new HashSet<>();
-    public static final String TYPE = "post_commit_hook_material_type";
+    private final Set<MaterialUpdateCompleteListener> materialUpdateCompleteListeners = new CopyOnWriteArraySet<>();
 
     @Autowired
     public MaterialUpdateService(MaterialUpdateQueue queue, ConfigMaterialUpdateQueue configUpdateQueue,
@@ -123,13 +126,17 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
 
         for (MaterialSource materialSource : materialSources) {
             Set<Material> materialsForUpdate = materialSource.materialsForUpdate();
-            LOGGER.debug("[Material Update] [On Timer] materials IN-PROGRESS: {}, ALL-MATERIALS: {}", inProgress, materialsForUpdate);
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("[Material Update] [On Timer] materials IN-PROGRESS: {}, ALL-MATERIALS: {}", inProgress, materialsForUpdate);
+            }
 
             for (Material material : materialsForUpdate) {
                 BackOffResult backOffResult = exponentialBackoffService.shouldBackOff(material);
                 if (backOffResult.shouldBackOff()) {
-                    LOGGER.debug("[Material Update] [On Timer] Backing Off Material Update for: {}, failing since: {}, last failure time: {}, next retry will be attempted after: {}",
+                    if (LOGGER.isDebugEnabled()) {
+                        LOGGER.debug("[Material Update] [On Timer] Backing Off Material Update for: {}, failing since: {}, last failure time: {}, next retry will be attempted after: {}",
                             material, backOffResult.getFailureStartTime(), backOffResult.getLastFailureTime(), backOffResult.getNextRetryAttempt());
+                    }
                     continue;
                 }
 
@@ -139,12 +146,12 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
     }
 
     public void notifyMaterialsForUpdate(Username username, Map<String, String> attributes, HttpLocalizedOperationResult result) {
-        if (!goConfigService.isUserAdmin(username)) {
+        if (!goConfigService.hasAdminPermission(username)) {
             result.forbidden("Unauthorized to access this API.", HealthStateType.forbidden());
             return;
         }
-        if (attributes.containsKey(MaterialUpdateService.TYPE)) {
-            PostCommitHookMaterialType materialType = postCommitHookMaterialType.toType(attributes.get(MaterialUpdateService.TYPE));
+        if (attributes.containsKey(POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE)) {
+            PostCommitHookMaterialType materialType = postCommitHookMaterialType.toType(attributes.get(POST_COMMIT_HOOK_MATERIAL_ATTRIBUTE));
             if (!materialType.isKnown()) {
                 result.badRequest("The request could not be understood by Go Server due to malformed syntax. The client SHOULD NOT repeat the request without modifications.");
                 return;
@@ -182,14 +189,16 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
         return !allGitMaterials.isEmpty();
     }
 
-    public boolean updateMaterial(MaterialConfig config) {
+    public boolean updateMaterial(@NotNull MaterialConfig config) {
         return updateMaterial(materialConfigConverter.toMaterial(config));
     }
 
-    public boolean updateMaterial(Material material) {
+    public boolean updateMaterial(@NotNull Material material) {
         Date inProgressSince = inProgress.putIfAbsent(material, new Date());
         if (inProgressSince == null || !material.isAutoUpdate()) {
-            LOGGER.debug("[Material Update] Starting update of material {}", material);
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("[Material Update] Starting update of material {}", material);
+            }
             try {
                 long trackingId = mduPerformanceLogger.materialSentToUpdateQueue(material);
                 queueFor(material).post(new MaterialUpdateMessage(material, trackingId));
@@ -201,13 +210,13 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
             }
         } else {
             LOGGER.warn("[Material Update] Skipping update of material {} which has been in-progress since {}", material, inProgressSince);
-            long idleTime = getProcessManager().getIdleTimeFor(new MaterialFingerprintTag(material.getFingerprint()));
-            if (idleTime > getMaterialUpdateInActiveTimeoutInMillis()) {
+            Duration idleTime = getProcessManager().idleTimeFor(new MaterialFingerprintTag(material.getFingerprint()));
+            if (idleTime.compareTo(materialUpdateInactivityTimeout()) > 0) {
                 HealthStateScope scope = HealthStateScope.forMaterialUpdate(material);
                 serverHealthService.removeByScope(scope);
                 serverHealthService.update(warning("Material update for " + material.getUriForDisplay() + " hung:",
-                        "Material update is currently running but has not shown any activity in the last " + idleTime / 60000 + " minute(s). This may be hung. Details - " + material.getLongDescription(),
-                        general(scope)));
+                    "Material update is currently running but has not shown any activity in the last " + idleTime.toMinutes() + " minute(s). This may be hung. Details - " + material.getLongDescription(),
+                    general(scope)));
             }
             return false;
         }
@@ -217,8 +226,8 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
 //      Secrets are resolved only for SvnMaterials, since only SvnMaterial prune requires resolved password.
 
         allUniquePostCommitSchedulableMaterials.stream()
-                .filter(material -> material instanceof SvnMaterial)
-                .forEach(secretParamResolver::resolve);
+            .filter(material -> material instanceof SvnMaterial)
+            .forEach(secretParamResolver::resolve);
     }
 
     public void registerMaterialSources(MaterialSource materialSource) {
@@ -233,7 +242,9 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
         }
 
         try {
-            LOGGER.debug("[Material Update] Material update completed for material {}", message.getMaterial());
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("[Material Update] Material update completed for material {}", message.getMaterial());
+            }
 
             Date addedOn = inProgress.remove(message.getMaterial());
             serverHealthService.removeByScope(HealthStateScope.forMaterialUpdate(message.getMaterial()));
@@ -277,8 +288,8 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
         return watchList.hasConfigRepoWithFingerprint(material.getFingerprint());
     }
 
-    private long getMaterialUpdateInActiveTimeoutInMillis() {
-        return TimeUnit.MINUTES.toMillis(systemEnvironment.get(SystemEnvironment.MATERIAL_UPDATE_INACTIVE_TIMEOUT_IN_MINUTES));
+    private Duration materialUpdateInactivityTimeout() {
+        return Duration.ofMinutes(systemEnvironment.get(SystemEnvironment.MATERIAL_UPDATE_INACTIVE_TIMEOUT_IN_MINUTES));
     }
 
     private GoMessageQueue<MaterialUpdateMessage> queueFor(Material material) {
@@ -286,7 +297,7 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
             return configUpdateQueue;
         }
 
-        return (material instanceof DependencyMaterial) ? dependencyMaterialUpdateQueue : updateQueue;
+        return material instanceof DependencyMaterial ? dependencyMaterialUpdateQueue : updateQueue;
     }
 
     ProcessManager getProcessManager() {
@@ -295,14 +306,25 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
 
     public boolean isInProgress(Material material) {
         for (Material m : this.inProgress.keySet()) {
-            if (m.isSameFlyweight(material))
+            if (m.isSameFlyweight(material)) {
                 return true;
+            }
         }
         return false;
     }
 
+    @TestOnly
+    public boolean anyUpdatesInProgress() {
+        return !inProgress.isEmpty();
+    }
+
     public void registerMaterialUpdateCompleteListener(MaterialUpdateCompleteListener materialUpdateCompleteListener) {
         this.materialUpdateCompleteListeners.add(materialUpdateCompleteListener);
+    }
+
+    @TestOnly
+    public void removeMaterialUpdateCompleteListener(MaterialUpdateCompleteListener materialUpdateCompleteListener) {
+        this.materialUpdateCompleteListeners.remove(materialUpdateCompleteListener);
     }
 
     private static class MaterialPredicate implements Predicate<Material> {
@@ -316,23 +338,18 @@ public class MaterialUpdateService implements GoMessageListener<MaterialUpdateCo
 
         @Override
         public boolean test(Material material) {
-            return material instanceof GitMaterial &&
-                    ((GitMaterial) material).getBranch().equals(branchName) &&
-                    possibleUrls.contains(((GitMaterial) material).getUrlArgument().withoutCredentials());
+            return material instanceof GitMaterial gitMaterial &&
+                gitMaterial.getBranch().equals(branchName) &&
+                possibleUrls.contains(gitMaterial.getUrlArgument().withoutCredentials());
         }
     }
 
-    private static class PluggableScmPredicate implements Predicate<Material> {
-        private final List<String> scmNames;
-
-        public PluggableScmPredicate(List<String> scmNames) {
-            this.scmNames = scmNames;
-        }
+    private record PluggableScmPredicate(List<String> scmNames) implements Predicate<Material> {
 
         @Override
         public boolean test(Material material) {
-            return material instanceof PluggableSCMMaterial &&
-                    scmNames.contains(((PluggableSCMMaterial) material).getScmConfig().getName());
+            return material instanceof PluggableSCMMaterial pluggableSCMMaterial &&
+                scmNames.contains(pluggableSCMMaterial.getScmConfig().getName());
         }
     }
 }

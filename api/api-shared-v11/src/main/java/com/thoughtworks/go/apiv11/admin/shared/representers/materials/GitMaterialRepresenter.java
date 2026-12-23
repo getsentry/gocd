@@ -19,14 +19,12 @@ import com.thoughtworks.go.api.base.OutputWriter;
 import com.thoughtworks.go.api.representers.JsonReader;
 import com.thoughtworks.go.apiv11.admin.shared.representers.stages.ConfigHelperOptions;
 import com.thoughtworks.go.config.materials.git.GitMaterialConfig;
-import org.apache.commons.lang3.StringUtils;
 
 public class GitMaterialRepresenter extends ScmMaterialRepresenter<GitMaterialConfig> {
     @Override
     public void toJSON(OutputWriter jsonWriter, GitMaterialConfig gitMaterialConfig) {
         super.toJSON(jsonWriter, gitMaterialConfig);
         jsonWriter.addWithDefaultIfBlank("branch", gitMaterialConfig.getBranch(), "master");
-        jsonWriter.add("submodule_folder", gitMaterialConfig.getSubmoduleFolder());
         jsonWriter.add("shallow_clone", gitMaterialConfig.isShallowClone());
     }
 
@@ -36,13 +34,12 @@ public class GitMaterialRepresenter extends ScmMaterialRepresenter<GitMaterialCo
         jsonReader.readStringIfPresent("url", gitMaterialConfig::setUrl);
         super.fromJSON(jsonReader, gitMaterialConfig, options);
         jsonReader.optString("branch").ifPresent(branch -> {
-            if (StringUtils.isNotBlank(branch)) {
+            if (!branch.isBlank()) {
                 gitMaterialConfig.setBranch(branch);
             } else {
                 gitMaterialConfig.setBranch("master");
             }
         });
-        jsonReader.readStringIfPresent("submodule_folder", gitMaterialConfig::setSubmoduleFolder);
         jsonReader.optBoolean("shallow_clone").ifPresent(gitMaterialConfig::setShallowClone);
 
         return gitMaterialConfig;

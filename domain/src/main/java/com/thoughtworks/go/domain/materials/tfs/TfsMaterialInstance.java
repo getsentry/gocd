@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 package com.thoughtworks.go.domain.materials.tfs;
+
 import com.thoughtworks.go.config.materials.tfs.TfsMaterial;
 import com.thoughtworks.go.domain.MaterialInstance;
 import com.thoughtworks.go.domain.materials.Material;
@@ -26,7 +27,7 @@ public class TfsMaterialInstance extends MaterialInstance {
     }
 
     public TfsMaterialInstance(String url, String userName, String domain, String projectPath, final String flyweightName) {
-        super(url, userName, null, null, null, null, null, null, flyweightName, null, projectPath, domain, null);
+        super(url, userName, null, null, null, null, null, flyweightName, null, projectPath, domain, null);
     }
 
     @Override public Material toOldMaterial(String name, String folder, String password) {

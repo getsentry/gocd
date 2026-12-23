@@ -16,12 +16,10 @@
 package com.thoughtworks.go.domain.materials.tfs;
 
 import com.thoughtworks.go.domain.JarDetector;
-import com.thoughtworks.go.util.NestedJarClassLoader;
 import com.thoughtworks.go.util.SystemEnvironment;
 import com.thoughtworks.go.util.command.CommandArgument;
 import com.thoughtworks.go.util.command.UrlArgument;
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.IOUtils;
 import org.jetbrains.annotations.TestOnly;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +31,7 @@ import java.io.OutputStream;
 import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.nio.file.Paths;
+import java.util.concurrent.ThreadFactory;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 
@@ -42,6 +41,9 @@ import java.util.jar.JarInputStream;
 class TfsSDKCommandBuilder {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TfsSDKCommandBuilder.class);
+    private static final ThreadFactory THREAD_FACTORY = Thread.ofVirtual()
+        .name("TfsSDKCleanup-", 1)
+        .factory();
     private final File tempFolder = new File("data/tfs-sdk");
     private final ClassLoader sdkLoader;
     private static volatile TfsSDKCommandBuilder ME;
@@ -91,11 +93,14 @@ class TfsSDKCommandBuilder {
         FileUtils.deleteQuietly(tempFolder);
         tempFolder.mkdirs();
 
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> FileUtils.deleteQuietly(tempFolder)));
-
+        registerShutdownHook();
         explodeNatives();
         setNativePath(tempFolder);
-        return new NestedJarClassLoader(getJarURL(), "org/apache/commons/logging/");
+        return new NestedJarClassLoader(getJarURL());
+    }
+
+    private void registerShutdownHook() {
+        Runtime.getRuntime().addShutdownHook(THREAD_FACTORY.newThread(() -> FileUtils.deleteQuietly(tempFolder)));
     }
 
     private void setNativePath(File tempFolder) {
@@ -115,7 +120,7 @@ class TfsSDKCommandBuilder {
                     newFile.getParentFile().mkdirs();
                     LOGGER.info("[TFS SDK] Extract {} -> {}", entry.getName(), newFile);
                     try (OutputStream fos = new FileOutputStream(newFile)) {
-                        IOUtils.copy(jarStream, fos);
+                        jarStream.transferTo(fos);
                     }
                 }
             }

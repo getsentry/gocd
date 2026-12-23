@@ -20,6 +20,7 @@ import com.thoughtworks.go.config.Agent;
 import com.thoughtworks.go.config.GoConfigDao;
 import com.thoughtworks.go.config.elastic.ClusterProfile;
 import com.thoughtworks.go.config.elastic.ElasticProfile;
+import com.thoughtworks.go.config.exceptions.RecordNotFoundException;
 import com.thoughtworks.go.domain.JobAgentMetadata;
 import com.thoughtworks.go.domain.JobInstance;
 import com.thoughtworks.go.domain.Pipeline;
@@ -38,8 +39,7 @@ import com.thoughtworks.go.server.service.*;
 import com.thoughtworks.go.server.transaction.TransactionTemplate;
 import com.thoughtworks.go.server.util.UuidGenerator;
 import com.thoughtworks.go.util.GoConfigFileHelper;
-import com.thoughtworks.go.util.GoConstants;
-import com.thoughtworks.go.util.SystemEnvironment;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,10 +52,12 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.web.servlet.ModelAndView;
 
+import java.net.HttpURLConnection;
 import java.nio.file.Path;
 import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 
@@ -99,35 +101,30 @@ public class JobControllerIntegrationTest {
     @Autowired
     private JobAgentMetadataDao jobAgentMetadataDao;
     @Autowired
-    private SystemEnvironment systemEnvironment;
-    @Autowired
     private UuidGenerator uuidGenerator;
     @Autowired
     private SecurityService securityService;
 
-    private GoConfigFileHelper configHelper;
-    private PipelineWithTwoStages fixture;
+    private PipelineWithTwoStages pipelineFixture;
 
     @BeforeEach
     public void setUp(@TempDir Path tempDir) throws Exception {
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
-        configHelper = new GoConfigFileHelper();
-        configHelper.usingCruiseConfigDao(goConfigDao);
-        fixture = new PipelineWithTwoStages(materialRepository, transactionTemplate, tempDir);
-        fixture.usingConfigHelper(configHelper).usingDbHelper(dbHelper).onSetUp();
+        pipelineFixture = new PipelineWithTwoStages(materialRepository, transactionTemplate, tempDir);
+        pipelineFixture.usingConfigHelper(new GoConfigFileHelper().usingCruiseConfigDao(goConfigDao)).usingDbHelper(dbHelper).onSetUp();
         controller = new JobController(jobInstanceService, agentService, jobInstanceDao,
                 goConfigService, pipelineService, restfulService, artifactService, stageService, jobAgentMetadataDao, securityService);
     }
 
     @AfterEach
     public void tearDown() throws Exception {
-        fixture.onTearDown();
+        pipelineFixture.onTearDown();
     }
 
     @Test
     public void shouldSupportPipelineCounter() {
-        Pipeline pipeline = fixture.createdPipelineWithAllStagesPassed();
+        Pipeline pipeline = pipelineFixture.createdPipelineWithAllStagesPassed();
         Stage stage = pipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
         ModelAndView modelAndView = controller.jobDetail(pipeline.getName(), String.valueOf(pipeline.getCounter()),
@@ -136,19 +133,36 @@ public class JobControllerIntegrationTest {
     }
 
     @Test
-    public void shouldReturnErrorMessageWhenFailedToFindJob() {
-        try {
-            controller.jobDetail(fixture.pipelineName, "1", fixture.devStage, "1", "invalid-job");
-        } catch (Exception e) {
-            ModelAndView modelAndView = controller.handle(request, response, e);
-            assertThat((String) modelAndView.getModel().get(GoConstants.ERROR_FOR_PAGE)).contains("invalid-job not found");
-        }
+    public void shouldReturnNotFoundWhenFailedToFindPipelineInstance() {
+        assertNotFound(() -> controller.jobDetail(pipelineFixture.pipelineName, "1", pipelineFixture.devStage, "1", "invalid-job"),
+            "Job %s/1/%s/1/invalid-job not found".formatted(pipelineFixture.pipelineName, pipelineFixture.devStage));
+    }
+
+    @Test
+    public void shouldReturnNotFoundWhenFailedToFindJobWithinExistingPipelineInstance() {
+        Pipeline pipeline = pipelineFixture.createdPipelineWithAllStagesPassed();
+        String counter = String.valueOf(pipeline.getCounter());
+
+        assertNotFound(() -> controller.jobDetail(pipeline.getName(), counter, pipelineFixture.devStage, "1", "invalid-job"),
+            "Job %s/%s/%s/1/invalid-job not found".formatted(pipeline.getName(), counter, pipelineFixture.devStage));
+        assertNotFound(() -> controller.jobDetail(pipeline.getName(), counter, "invalid-stage", "1", PipelineWithTwoStages.JOB_FOR_DEV_STAGE),
+            "Job %s/%s/invalid-stage/1/%s not found".formatted(pipeline.getName(), counter, PipelineWithTwoStages.JOB_FOR_DEV_STAGE));
+    }
+
+    private void assertNotFound(ThrowingCallable jobDetail, String expectedMessage) {
+        Throwable e = catchThrowable(jobDetail);
+        assertThat(e).isInstanceOf(RecordNotFoundException.class).hasMessage(expectedMessage);
+
+        response = new MockHttpServletResponse();
+        ModelAndView modelAndView = controller.handleError(request, response, (Exception) e);
+        assertThat(response.getStatus()).isEqualTo(HttpURLConnection.HTTP_NOT_FOUND);
+        assertThat((String) modelAndView.getModel().get(ExceptionsPage.ERROR_MESSAGE_KEY)).isEqualTo(expectedMessage);
     }
 
     @Test
     public void shouldFindJobByPipelineCounterEvenMultiplePipelinesHaveSameLabel() {
-        fixture.configLabelTemplateUsingMaterialRevision();
-        Pipeline oldPipeline = fixture.createdPipelineWithAllStagesPassed();
+        pipelineFixture.configLabelTemplateUsingMaterialRevision();
+        Pipeline oldPipeline = pipelineFixture.createdPipelineWithAllStagesPassed();
         Stage stage = oldPipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
         ModelAndView modelAndView = controller.jobDetail(oldPipeline.getName(),
@@ -161,8 +175,8 @@ public class JobControllerIntegrationTest {
     public void shouldCreateJobPresentationModelWithRightStage() {
         controller = new JobController(jobInstanceService, agentService, jobInstanceDao,
                 goConfigService, pipelineService, restfulService, artifactService, stageService, jobAgentMetadataDao, securityService);
-        fixture.configLabelTemplateUsingMaterialRevision();
-        Pipeline pipeline = fixture.createdPipelineWithAllStagesPassed();
+        pipelineFixture.configLabelTemplateUsingMaterialRevision();
+        Pipeline pipeline = pipelineFixture.createdPipelineWithAllStagesPassed();
         Stage devStage = pipeline.getStages().byName("dev");
         JobInstance job = devStage.getFirstJob();
 
@@ -174,7 +188,7 @@ public class JobControllerIntegrationTest {
 
     @Test
     public void jobDetailModel_shouldHaveTheElasticProfilePluginIdWhenAgentIsNotAssigned() {
-        Pipeline pipeline = fixture.createPipelineWithFirstStageAssigned();
+        Pipeline pipeline = pipelineFixture.createPipelineWithFirstStageAssigned();
         Stage stage = pipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
         GoPluginDescriptor.About about = GoPluginDescriptor.About.builder().name("name").version("0.1").targetGoVersion("17.3.0").description("desc").build();
@@ -184,7 +198,7 @@ public class JobControllerIntegrationTest {
         ElasticProfile profile = new ElasticProfile("profile_id", "cluster_profile_id", Collections.emptyList());
         ClusterProfile clusterProfile = new ClusterProfile("cluster_profile_id", "plugin_id", Collections.emptyList());
 
-        fixture.addJobAgentMetadata(new JobAgentMetadata(job.getId(), profile, clusterProfile));
+        pipelineFixture.addJobAgentMetadata(new JobAgentMetadata(job.getId(), profile, clusterProfile));
 
         ModelAndView modelAndView = controller.jobDetail(pipeline.getName(), String.valueOf(pipeline.getCounter()),
                 stage.getName(), String.valueOf(stage.getCounter()), job.getName());
@@ -194,7 +208,7 @@ public class JobControllerIntegrationTest {
 
     @Test
     public void jobDetailModel_shouldHaveTheElasticPluginIdAndElasticAgentIdWhenAgentIsAssigned() {
-        Pipeline pipeline = fixture.createPipelineWithFirstStageAssigned();
+        Pipeline pipeline = pipelineFixture.createPipelineWithFirstStageAssigned();
         Stage stage = pipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
 
@@ -205,7 +219,7 @@ public class JobControllerIntegrationTest {
         ElasticProfile profile = new ElasticProfile("profile_id", "cluster_profile_id", Collections.emptyList());
         ClusterProfile clusterProfile = new ClusterProfile("cluster_profile_id", "plugin_id", Collections.emptyList());
 
-        fixture.addJobAgentMetadata(new JobAgentMetadata(job.getId(), profile, clusterProfile));
+        pipelineFixture.addJobAgentMetadata(new JobAgentMetadata(job.getId(), profile, clusterProfile));
 
         final Agent agent = new Agent(job.getAgentUuid(), "localhost", "127.0.0.1", uuidGenerator.randomUuid());
         agent.setElasticAgentId("elastic_agent_id");
@@ -221,7 +235,7 @@ public class JobControllerIntegrationTest {
 
     @Test
     public void jobDetailModel_shouldNotHaveTheElasticProfilePluginIdAndElasticAgentIdWhenAgentIsNotElasticAgent() {
-        Pipeline pipeline = fixture.createPipelineWithFirstStageAssigned();
+        Pipeline pipeline = pipelineFixture.createPipelineWithFirstStageAssigned();
         Stage stage = pipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
 
@@ -237,7 +251,7 @@ public class JobControllerIntegrationTest {
 
     @Test
     public void jobDetailModel_shouldNotHaveElasticPluginIdAndElasticAgentIdForACompletedJob() {
-        Pipeline pipeline = fixture.createdPipelineWithAllStagesPassed();
+        Pipeline pipeline = pipelineFixture.createdPipelineWithAllStagesPassed();
         Stage stage = pipeline.getFirstStage();
         JobInstance job = stage.getFirstJob();
 

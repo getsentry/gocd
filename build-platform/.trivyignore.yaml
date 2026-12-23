@@ -1,24 +1,31 @@
 # Additional suppressions for issues detected by Trivy that are not found by OWASP dependency check
 
 vulnerabilities:
-  - id: CVE-2024-38816
-    statement: >
-      GoCD does not seem to be affected as does not use the functional Spring web frameworks/RouterFunctions. Also, it 
-      runs on Jetty, which is noted as not vulnerable at https://spring.io/security/cve-2024-38816
-      org.springframework:spring-webmvc (go.jar) Fixed: 6.1.13 
-      https://avd.aquasec.com/nvd/cve-2024-38816
   - id: CVE-2024-38819
+    purls:
+      - pkg:maven/org.springframework/spring-webmvc@4.3.30.RELEASE
     statement: >
       GoCD does not seem to be affected as does not use the functional Spring web frameworks/RouterFunctions per
       https://spring.io/security/cve-2024-38819
-      org.springframework:spring-webmvc (go.jar) Fixed: 6.1.14
-      https://avd.aquasec.com/nvd/cve-2024-38819 
-  - id: CVE-2024-38821
+  - id: CVE-2024-38820
+    purls:
+      - pkg:maven/org.springframework/spring-web@4.3.30.RELEASE
+      - pkg:maven/org.springframework/spring-context@4.3.30.RELEASE
     statement: >
-      According to https://spring.io/security/cve-2024-38821 this only affects WebFlux applications which GoCD is not.
-      org.springframework.security:spring-security-web (go.jar) Fixed: 5.7.13, 5.8.15, 6.2.7, 6.0.13, 6.1.11, 6.3.4
-      https://avd.aquasec.com/nvd/cve-2024-38821
-
+      GoCD is not affected by these related CVEs as we do not use disallowedFieldPatterns on DataBinders as 
+      required to trigger the issue at https://spring.io/security/cve-2024-38820
+  - id: CVE-2024-38827
+    purls:
+      - pkg:maven/org.springframework.security/spring-security-core@4.2.20.RELEASE
+    statement: >
+      GoCD is not affected by this as it does not use case insensitive authorizations in the related issue at 
+      https://spring.io/security/cve-2024-38827
+  - id: CVE-2026-41849
+    purls:
+      - pkg:maven/org.springframework/spring-expression@4.3.30.RELEASE
+    statement: >
+      GoCD does not allow SpEL expressions to be supplied by users anywhere that can be found, so we do not seem to be
+      vulnerable to these issues.
   # Leave whitespace at the end of the file for appending suppressions from OWASP dependency check :-)
   # Augment to this file with
   # grep -oE '<(cve|vulnerabilityName)>(CVE|GHSA).*</(cve|vulnerabilityName)>' build-platform/dependency-check-suppress.xml | sed -E 's/<(cve|vulnerabilityName)>(.*)<\/(cve|vulnerabilityName)>/  - id: \2/' >> build-platform/.trivyignore.yaml

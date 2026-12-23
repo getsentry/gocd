@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import * as s from "helpers/string-plus";
 import _ from "lodash";
 import Stream from "mithril/stream";
 import {ErrorMessages} from "models/mixins/error_messages";
 import {ValidatableMixin, Validator, ValidatorOptions} from "models/mixins/new_validatable_mixin";
-import s from "underscore.string";
 
-describe("Validatable", () => {
+describe("New Validatable Mixin", () => {
   describe("validateNonEmptyCollection", () => {
     describe("validates that Iterables are not empty:", () => {
       it("String", () => {

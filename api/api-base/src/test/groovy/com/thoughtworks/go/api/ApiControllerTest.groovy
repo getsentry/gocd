@@ -19,18 +19,21 @@ import com.thoughtworks.go.api.mocks.MockHttpServletResponseAssert
 import com.thoughtworks.go.api.util.HaltApiMessages
 import com.thoughtworks.go.api.util.MessageJson
 import com.thoughtworks.go.http.mocks.HttpRequestBuilder
-import com.thoughtworks.go.spark.util.SecureRandom
+import com.thoughtworks.go.spark.GlobalExceptionMapper
+import com.thoughtworks.go.spark.util.Random
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
-import spark.HaltException
-import spark.Request
-import spark.RequestResponseFactory
+import spark.*
+import spark.route.HttpMethod
 
 import static com.thoughtworks.go.api.util.HaltApiMessages.jsonContentTypeExpected
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatCode
+import static org.mockito.Mockito.*
 
 class ApiControllerTest {
 
@@ -46,7 +49,7 @@ class ApiControllerTest {
       }
 
       @Override
-      void setupRoutes() {
+      void setupRoutes(GlobalExceptionMapper exceptionMapper) {
 
       }
     }
@@ -77,7 +80,7 @@ class ApiControllerTest {
         def response = new MockHttpServletResponse()
         assertThatCode({
           baseController.verifyContentType(
-            RequestResponseFactory.create(HttpRequestBuilder."${method.toUpperCase()}"().withHeaders(['X-GoCD-Confirm': SecureRandom.hex()]).build()) as Request,
+            RequestResponseFactory.create(HttpRequestBuilder."${method.toUpperCase()}"().withHeaders(['X-GoCD-Confirm': Random.hex()]).build()) as Request,
             RequestResponseFactory.create(response)
           )
         })
@@ -146,6 +149,27 @@ class ApiControllerTest {
     }
 
     @Test
+    void 'should not blow up put,post,patch requests with a non-json request body and a confirm header'() {
+      ['put', 'post', 'patch'].each { method ->
+        assertThatCode({
+          MockHttpServletRequest request = HttpRequestBuilder.
+          "${method.toUpperCase()}"()
+            .withBody('foo')
+            .withHeader('Content-Type', 'multipart/form-data; boundary=x')
+            .withHeader('X-GoCD-Confirm', 'true')
+            .build()
+
+          baseController.verifyContentType(
+            RequestResponseFactory.create(request),
+            null
+          )
+        })
+          .as("${method} should not blow up")
+          .doesNotThrowAnyException()
+      }
+    }
+
+    @Test
     void 'should blow up if chunked put,post,patch requests has a body with no content type'() {
       ['put', 'post', 'patch'].each { method ->
         def response = new MockHttpServletResponse()
@@ -187,6 +211,27 @@ class ApiControllerTest {
           .as("${method} response should be ok with empty body")
           .isOk()
       }
+    }
+  }
+
+  @Nested
+  class onlyOn {
+    @ParameterizedTest
+    @ValueSource(strings = ['post', 'POST'])
+    void 'should apply filter to specified method type'(String method) {
+      Request request = RequestResponseFactory.create(new HttpRequestBuilder().withMethod(method).build())
+      def filter = mock(Filter)
+      ApiController.onlyOn(filter, HttpMethod.post).handle(request, null)
+      verify(filter).handle(request, null as Response)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ['GET', 'PATCH', 'other'])
+    void 'should not apply filter to excluded method type'(String method) {
+      Request request = RequestResponseFactory.create(new HttpRequestBuilder().withMethod(method).build())
+      def filter = mock(Filter)
+      ApiController.onlyOn(filter, HttpMethod.post).handle(request, null)
+      verifyNoInteractions(filter)
     }
   }
 

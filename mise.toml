@@ -1,0 +1,28 @@
+# Tools to build and test GoCD: https://mise.jdx.dev/
+# The Dockerfile installs java, node and yarn from here too. mise.lock has the URL and checksum of
+# each download. After a change here, run:
+#   mise lock --platform linux-x64,linux-arm64,macos-arm64
+min_version = "2026.12.8"
+
+[settings]
+locked = true
+minimum_release_age = "7d"
+
+[tools]
+# The JDK builds GoCD. The Dockerfile ships the JRE, so keep it at packagedJavaVersion in
+# build.gradle.
+java = [
+  "temurin-25.0.5.1+2.0.LTS",
+  { version = "temurin-jre-25.0.5.1+2.0.LTS", os = ["linux"] },
+]
+node = "26.15.0"
+
+# Unit tests only
+ant = "1.10.17"
+
+# devEngines in server/src/main/webapp/WEB-INF/rails/package.json has this version and checksum.
+[tools."http:yarn"]
+version = "4.19.0"
+url = "https://repo.yarnpkg.com/{{ version }}/packages/yarnpkg-cli/bin/yarn.js"
+checksum = "sha256:070ffef2a2b6877cd871864c16e29e8dd64a1a69cb493aaf4836c9d53c143163"
+bin = "yarn"

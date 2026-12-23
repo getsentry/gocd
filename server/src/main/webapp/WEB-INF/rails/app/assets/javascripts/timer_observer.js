@@ -22,12 +22,13 @@ class TimerObserver {
 
   notify(jsonArray) {
     for (let i = 0; i < jsonArray.length; i++) {
-      if (!jsonArray[i]) return;
+      if (!jsonArray[i]) {return;}
       if (this.name && this.name != jsonArray[i].building_info.name) {
         continue;
       }
       // relies on trimpath-template via String.prototype.process hack
-      $('#build-detail-summary').html($('#build-summary-template').val().process({build:jsonArray[i].building_info}));
+      const template = $('#build-summary-template');
+      $('#build-detail-summary').html(template.val().process({build: jsonArray[i].building_info, buildCause: template.attr('data-build-cause')}));
     }
   }
 }

@@ -1,5 +1,3 @@
-// noinspection ES6UnusedImports
-
 /*
  * Copyright Thoughtworks, Inc.
  *
@@ -18,6 +16,7 @@
 import {TestHelper} from "views/pages/spec/test_helper";
 import {Dropdown} from "views/shared/dropdown";
 import Stream from "mithril/stream";
+// noinspection ES6UnusedImports
 import m from "mithril";
 
 describe('Dropdown widget', () => {
@@ -46,9 +45,9 @@ describe('Dropdown widget', () => {
       return <div>
         <span class="other-node">Some text</span>
         <Dropdown model={model}
-                  label="Select an item:"
-                  attrName="selectedAnimal"
-                  items={model.animals}/>;
+          label="Select an item:"
+          attrName="selectedAnimal"
+          items={model.animals}/>
       </div>;
     });
   });

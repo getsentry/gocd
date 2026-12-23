@@ -22,26 +22,30 @@ import com.thoughtworks.go.serverhealth.HealthStateType;
 import com.thoughtworks.go.serverhealth.ServerHealthService;
 import com.thoughtworks.go.serverhealth.ServerHealthState;
 import com.thoughtworks.go.util.SystemEnvironment;
+import jakarta.jms.JMSException;
+import jakarta.jms.Message;
+import jakarta.jms.MessageConsumer;
+import jakarta.jms.ObjectMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.jms.JMSException;
-import javax.jms.Message;
-import javax.jms.MessageConsumer;
-import javax.jms.ObjectMessage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ThreadFactory;
 
 import static com.thoughtworks.go.serverhealth.HealthStateScope.GLOBAL;
+import static com.thoughtworks.go.util.ExceptionUtils.uncaughtExceptionHandlerFor;
 
 public class JMSMessageListenerAdapter<T extends GoMessage> implements Runnable {
     private static final Logger LOG = LoggerFactory.getLogger(JMSMessageListenerAdapter.class);
+    private static final ConcurrentMap<Class<?>, ThreadFactory> THREAD_FACTORIES = new ConcurrentHashMap<>();
 
     private final MessageConsumer consumer;
     private final GoMessageListener<T> listener;
     private final DaemonThreadStatsCollector daemonThreadStatsCollector;
     private final SystemEnvironment systemEnvironment;
     private final ServerHealthService serverHealthService;
-
-    public Thread thread;
+    private final Thread thread;
 
     private JMSMessageListenerAdapter(MessageConsumer consumer, GoMessageListener<T> listener, DaemonThreadStatsCollector daemonThreadStatsCollector,
                                       SystemEnvironment systemEnvironment, ServerHealthService serverHealthService) {
@@ -51,10 +55,12 @@ public class JMSMessageListenerAdapter<T extends GoMessage> implements Runnable 
         this.systemEnvironment = systemEnvironment;
         this.serverHealthService = serverHealthService;
 
-        thread = new Thread(this);
-        String threadNameSuffix = "MessageListener for " + listener.getClass().getSimpleName();
-        thread.setName(thread.getId() + "@" + threadNameSuffix);
-        thread.setDaemon(true);
+        thread = THREAD_FACTORIES.computeIfAbsent(listener.getClass(), clz -> Thread.ofPlatform()
+                .name(clz.getSimpleName() + "-", 1)
+                .daemon(true)
+                .uncaughtExceptionHandler(uncaughtExceptionHandlerFor(clz))
+                .factory())
+            .newThread(this);
         thread.start();
     }
 
@@ -80,15 +86,15 @@ public class JMSMessageListenerAdapter<T extends GoMessage> implements Runnable 
             }
 
             ObjectMessage om = (ObjectMessage) message;
-            daemonThreadStatsCollector.captureStats(thread.getId());
+            daemonThreadStatsCollector.captureStats(thread.threadId());
             @SuppressWarnings("unchecked") T object = (T) om.getObject();
             listener.onMessage(object);
         } catch (JMSException e) {
             slowDownAndWarnAboutPossibleProblems(e);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOG.error("Exception thrown in message handling by listener {}", listener, e);
         } finally {
-            daemonThreadStatsCollector.clearStats(thread.getId());
+            daemonThreadStatsCollector.clearStats(thread.threadId());
         }
         return false;
     }
@@ -97,8 +103,8 @@ public class JMSMessageListenerAdapter<T extends GoMessage> implements Runnable 
         LOG.warn("Error receiving message. Message receiving will continue despite this error. Backing off for a few seconds. This error is unexpected and should be reported to https://github.com/gocd/gocd/issues", e);
 
         serverHealthService.update(ServerHealthState.error("Message queue closed",
-                "It looks like a message queue has been closed. This is an unrecoverable error and should be reported to https://github.com/gocd/gocd/issues",
-                HealthStateType.general(GLOBAL)));
+            "It looks like a message queue has been closed. This is an unrecoverable error and should be reported to https://github.com/gocd/gocd/issues",
+            HealthStateType.general(GLOBAL)));
 
         try {
             Thread.sleep(systemEnvironment.get(SystemEnvironment.JMS_LISTENER_BACKOFF_TIME_IN_MILLIS));
@@ -107,8 +113,11 @@ public class JMSMessageListenerAdapter<T extends GoMessage> implements Runnable 
         }
     }
 
-    public static <T extends GoMessage> JMSMessageListenerAdapter<T> startListening(MessageConsumer consumer, GoMessageListener<T> listener, DaemonThreadStatsCollector daemonThreadStatsCollector, SystemEnvironment systemEnvironment, ServerHealthService serverHealthService) {
+    static <T extends GoMessage> JMSMessageListenerAdapter<T> startListening(MessageConsumer consumer, GoMessageListener<T> listener, DaemonThreadStatsCollector daemonThreadStatsCollector, SystemEnvironment systemEnvironment, ServerHealthService serverHealthService) {
         return new JMSMessageListenerAdapter<>(consumer, listener, daemonThreadStatsCollector, systemEnvironment, serverHealthService);
     }
 
+    public String listenerThreadName() {
+        return thread.getName();
+    }
 }

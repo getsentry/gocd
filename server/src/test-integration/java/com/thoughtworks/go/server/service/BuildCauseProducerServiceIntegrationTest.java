@@ -46,7 +46,8 @@ import com.thoughtworks.go.server.dao.PipelineSqlMapDao;
 import com.thoughtworks.go.server.domain.PipelineTimeline;
 import com.thoughtworks.go.server.domain.Username;
 import com.thoughtworks.go.server.materials.MaterialDatabaseUpdater;
-import com.thoughtworks.go.server.materials.MaterialUpdateStatusListener;
+import com.thoughtworks.go.server.materials.MaterialUpdateCompleteListener;
+import com.thoughtworks.go.server.materials.MaterialUpdateService;
 import com.thoughtworks.go.server.materials.MaterialUpdateStatusNotifier;
 import com.thoughtworks.go.server.persistence.MaterialRepository;
 import com.thoughtworks.go.server.scheduling.BuildCauseProducerService;
@@ -62,8 +63,10 @@ import com.thoughtworks.go.serverhealth.HealthStateType;
 import com.thoughtworks.go.serverhealth.ServerHealthMatcher;
 import com.thoughtworks.go.serverhealth.ServerHealthService;
 import com.thoughtworks.go.util.GoConfigFileHelper;
-import com.thoughtworks.go.util.ReflectionUtil;
 import com.thoughtworks.go.util.SystemEnvironment;
+import org.assertj.core.api.SoftAssertions;
+import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
+import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,14 +81,19 @@ import org.springframework.transaction.support.TransactionCallbackWithoutResult;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis;
 import static com.thoughtworks.go.helper.MaterialConfigsMother.git;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SpringExtension.class)
+@ExtendWith(SoftAssertionsExtension.class)
 @ContextConfiguration(locations = {
         "classpath:/applicationContext-global.xml",
         "classpath:/applicationContext-dataLocalAccess.xml",
@@ -94,11 +102,14 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 public class BuildCauseProducerServiceIntegrationTest {
 
-    private static final GoConfigFileHelper configHelper = new GoConfigFileHelper();
+    private final GoConfigFileHelper configHelper = new GoConfigFileHelper();
     private static final String MINGLE_PIPELINE_NAME = "mingle";
     private static final String GO_PIPELINE_NAME = "go";
     private static final String GO_PIPELINE_UPSTREAM = "go-parent";
     private static final String STAGE_NAME = "dev";
+
+    @InjectSoftAssertions
+    SoftAssertions softly;
 
     @Autowired
     private GoConfigDao goConfigDao;
@@ -129,6 +140,8 @@ public class BuildCauseProducerServiceIntegrationTest {
     @Autowired
     private BuildCauseProducerService service;
     @Autowired
+    private MaterialUpdateService materialUpdateService;
+    @Autowired
     private MaterialUpdateStatusNotifier materialUpdateStatusNotifier;
     @Autowired
     private TriggerMonitor triggerMonitor;
@@ -154,6 +167,10 @@ public class BuildCauseProducerServiceIntegrationTest {
     private SvnMaterial materialForManualTriggerPipeline;
     private Username username;
 
+    /** Records which materials have had (async) updates run to completion, however triggered. */
+    private final Set<Material> updatedMaterials = ConcurrentHashMap.newKeySet();
+    private final MaterialUpdateCompleteListener materialUpdateRecorder = updatedMaterials::add;
+
     @BeforeEach
     public void setup(@TempDir Path tempDir) throws Exception {
         diskSpaceSimulator = new DiskSpaceSimulator();
@@ -174,10 +191,6 @@ public class BuildCauseProducerServiceIntegrationTest {
         SvnMaterial svnMaterial = new SvnMaterial(repository);
         svnMaterialRevs.addRevision(svnMaterial, svnMaterial.latestModification(null, new ServerSubprocessExecutionContext(goConfigService, new SystemEnvironment())));
 
-        final MaterialRevisions materialRevisions = new MaterialRevisions();
-        SvnMaterial anotherSvnMaterial = new SvnMaterial(repository);
-        materialRevisions.addRevision(anotherSvnMaterial, anotherSvnMaterial.latestModification(null, subprocessExecutionContext));
-
         transactionTemplate.execute(new TransactionCallbackWithoutResult() {
             @Override
             protected void doInTransactionWithoutResult(TransactionStatus status) {
@@ -190,7 +203,7 @@ public class BuildCauseProducerServiceIntegrationTest {
         mingleConfig = configHelper.addPipeline(MINGLE_PIPELINE_NAME, STAGE_NAME, repository, new Filter(new IgnoredFiles("**/*.doc")), "unit", "functional");
         latestPipeline = PipelineMother.schedule(this.mingleConfig, buildCause);
         latestPipeline = pipelineDao.saveWithStages(latestPipeline);
-        dbHelper.passStage(latestPipeline.getStages().first());
+        dbHelper.passStage(latestPipeline.getStages().getFirst());
         pipelineScheduleQueue.clear();
         result = new HttpOperationResult();
         scheduleOptions = new ScheduleOptions();
@@ -199,10 +212,12 @@ public class BuildCauseProducerServiceIntegrationTest {
         u.checkinInOrder(materialForManualTriggerPipeline, u.d(1), "s1");
         manualTriggerPipeline = configHelper.addPipeline(UUID.randomUUID().toString(), STAGE_NAME, materialForManualTriggerPipeline.config(), "build");
         username = Username.ANONYMOUS;
+        materialUpdateService.registerMaterialUpdateCompleteListener(materialUpdateRecorder);
     }
 
     @AfterEach
     public void teardown() throws Exception {
+        materialUpdateService.removeMaterialUpdateCompleteListener(materialUpdateRecorder);
         diskSpaceSimulator.onTearDown();
         dbHelper.onTearDown();
         pipelineScheduleQueue.clear();
@@ -223,25 +238,25 @@ public class BuildCauseProducerServiceIntegrationTest {
         String ignoredFile = "a.doc";
         svnRepository.checkInOneFile(ignoredFile);
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
     public void shouldSchedulePipeline() throws Exception {
         checkinFile(new SvnMaterial(repository), "a.java", svnRepository);
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
     public void should_NOT_schedulePipeline_whenOneOfTheMaterialsHasNoModificationsPresent() throws Exception {
-        Pipeline latestGoInstance = PipelineMother.schedule(goPipelineConfig, BuildCause.createManualForced(svnMaterialRevs, new Username(new CaseInsensitiveString("loser"))));
+        Pipeline latestGoInstance = PipelineMother.schedule(goPipelineConfig, BuildCause.createManualForced(svnMaterialRevs, new Username(cis("loser"))));
         latestGoInstance = pipelineDao.saveWithStages(latestGoInstance);
-        dbHelper.passStage(latestGoInstance.getStages().first());
-        configHelper.addMaterialToPipeline(GO_PIPELINE_NAME, new DependencyMaterialConfig(new CaseInsensitiveString(GO_PIPELINE_UPSTREAM), new CaseInsensitiveString(STAGE_NAME)));
+        dbHelper.passStage(latestGoInstance.getStages().getFirst());
+        configHelper.addMaterialToPipeline(GO_PIPELINE_NAME, new DependencyMaterialConfig(cis(GO_PIPELINE_UPSTREAM), cis(STAGE_NAME)));
         svnRepository.checkInOneFile("a.java");
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(GO_PIPELINE_NAME);
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(new CaseInsensitiveString(GO_PIPELINE_NAME));
+        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(cis(GO_PIPELINE_NAME));
     }
 
 
@@ -250,7 +265,7 @@ public class BuildCauseProducerServiceIntegrationTest {
         configHelper.configureStageAsManualApproval(MINGLE_PIPELINE_NAME, STAGE_NAME);
         svnRepository.checkInOneFile("a.java");
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
@@ -265,9 +280,9 @@ public class BuildCauseProducerServiceIntegrationTest {
         buildCauseProducer.manualProduceBuildCauseAndSave(MINGLE_PIPELINE_NAME, Username.ANONYMOUS, new ScheduleOptions(revisions, environmentVariables, new HashMap<>()), new ServerHealthStateOperationResult());
 
         Map<CaseInsensitiveString, BuildCause> afterLoad = scheduleHelper.waitForAnyScheduled(5);
-        assertThat(afterLoad.keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        BuildCause cause = afterLoad.get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        assertThat(cause.getBuildCauseMessage()).contains("Forced by anonymous");
+        softly.assertThat(afterLoad.keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        BuildCause cause = afterLoad.get(cis(MINGLE_PIPELINE_NAME));
+        softly.assertThat(cause.getBuildCauseMessage()).contains("Forced by anonymous");
     }
 
     @Test
@@ -276,7 +291,7 @@ public class BuildCauseProducerServiceIntegrationTest {
         final Map<String, String> environmentVariables = new HashMap<>();
         buildCauseProducer.manualProduceBuildCauseAndSave(MINGLE_PIPELINE_NAME, Username.ANONYMOUS, new ScheduleOptions(revisions, environmentVariables, new HashMap<>()),
                 new ServerHealthStateOperationResult());
-        assertThat(scheduleHelper.waitForAnyScheduled(5).keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(scheduleHelper.waitForAnyScheduled(5).keySet()).contains(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
@@ -285,8 +300,8 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         scheduleHelper.autoSchedulePipelinesWithRealMaterials();
 
-        assertThat(serverHealthService).satisfies(ServerHealthMatcher.containsState(HealthStateType.artifactsDiskFull(), HealthStateLevel.ERROR, "GoCD Server has run out of artifacts disk space. Scheduling has been stopped"));
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(serverHealthService).satisfies(ServerHealthMatcher.containsState(HealthStateType.artifactsDiskFull(), HealthStateLevel.ERROR, "GoCD Server has run out of artifacts disk space. Scheduling has been stopped"));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
@@ -295,16 +310,19 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         final Map<String, String> revisions = new HashMap<>();
         final Map<String, String> environmentVariables = new HashMap<>();
+        ServerHealthStateOperationResult result = new ServerHealthStateOperationResult();
         buildCauseProducer.manualProduceBuildCauseAndSave(MINGLE_PIPELINE_NAME, Username.ANONYMOUS, new ScheduleOptions(revisions, environmentVariables, new HashMap<>()),
-                new ServerHealthStateOperationResult());
+                result);
 
-        assertThat(serverHealthService).satisfies(ServerHealthMatcher.containsState(HealthStateType.artifactsDiskFull(), HealthStateLevel.ERROR, "GoCD Server has run out of artifacts disk space. Scheduling has been stopped"));
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(result.canContinue()).isFalse();
+        softly.assertThat(result.getServerHealthState().getType()).isEqualTo(HealthStateType.artifactsDiskFull());
+        softly.assertThat(result.getServerHealthState().getMessage()).isEqualTo("GoCD Server has run out of artifacts disk space. Scheduling has been stopped");
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).doesNotContain(cis(MINGLE_PIPELINE_NAME));
     }
 
     @Test
     public void shouldUnderstandChangedMaterial_forCompatibleRevisionsBeingSelectedForChangedMaterials_whenTriggeringTheFirstTime() throws Exception {
-        DependencyMaterialConfig mingleMaterialConfig = new DependencyMaterialConfig(new CaseInsensitiveString(MINGLE_PIPELINE_NAME), new CaseInsensitiveString(STAGE_NAME));
+        DependencyMaterialConfig mingleMaterialConfig = new DependencyMaterialConfig(cis(MINGLE_PIPELINE_NAME), cis(STAGE_NAME));
         String mingleDownstreamPipelineName = "down_of_mingle";
         SvnMaterial svn = new SvnMaterial(repository);
 
@@ -318,12 +336,12 @@ public class BuildCauseProducerServiceIntegrationTest {
         pipelineTimeline.update();
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(mingleDownstreamPipelineName);
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(mingleDownstreamPipelineName));
-        BuildCause downstreamBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(mingleDownstreamPipelineName));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(mingleDownstreamPipelineName));
+        BuildCause downstreamBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(mingleDownstreamPipelineName));
         for (MaterialRevision materialRevision : downstreamBuildCause.getMaterialRevisions()) {
-            assertThat(materialRevision.isChanged()).isTrue();
+            softly.assertThat(materialRevision.isChanged()).isTrue();
         }
-        assertThat(downstreamBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(2);
+        softly.assertThat(downstreamBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(2);
     }
 
     @Test
@@ -338,14 +356,14 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         runAndPass(revsAfterFoo);
         String revisionForFingerPrint = revsAfterBar.findRevisionForFingerPrint(svn.getFingerprint()).getRevision().getRevision();
-        scheduleHelper.manuallySchedulePipelineWithRealMaterials(MINGLE_PIPELINE_NAME, new Username(new CaseInsensitiveString("loser")), Map.of(mingleConfig.materialConfigs().get(0).getPipelineUniqueFingerprint(), revisionForFingerPrint));
+        scheduleHelper.manuallySchedulePipelineWithRealMaterials(MINGLE_PIPELINE_NAME, new Username(cis("loser")), Map.of(mingleConfig.materialConfigs().getFirst().getPipelineUniqueFingerprint(), revisionForFingerPrint));
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        BuildCause bisectAfterBisectBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        BuildCause bisectAfterBisectBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         for (MaterialRevision materialRevision : bisectAfterBisectBuildCause.getMaterialRevisions()) {
-            assertThat(materialRevision.isChanged()).isFalse();
+            softly.assertThat(materialRevision.isChanged()).isFalse();
         }
-        assertThat(bisectAfterBisectBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(1);
+        softly.assertThat(bisectAfterBisectBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(1);
     }
 
     @Test
@@ -355,14 +373,14 @@ public class BuildCauseProducerServiceIntegrationTest {
         MaterialRevisions revsAfterFoo = checkinFile(svn, "foo.c", svnRepository);
 
         String revisionForFingerPrint = revsAfterFoo.findRevisionForFingerPrint(svn.getFingerprint()).getRevision().getRevision();
-        scheduleHelper.manuallySchedulePipelineWithRealMaterials(MINGLE_PIPELINE_NAME, new Username(new CaseInsensitiveString("loser")), Map.of(new MaterialConfigConverter().toMaterial(mingleConfig.materialConfigs().get(0)).getPipelineUniqueFingerprint(), revisionForFingerPrint));
+        scheduleHelper.manuallySchedulePipelineWithRealMaterials(MINGLE_PIPELINE_NAME, new Username(cis("loser")), Map.of(new MaterialConfigConverter().toMaterial(mingleConfig.materialConfigs().getFirst()).getPipelineUniqueFingerprint(), revisionForFingerPrint));
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        BuildCause bisectAfterBisectBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        BuildCause bisectAfterBisectBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         for (MaterialRevision materialRevision : bisectAfterBisectBuildCause.getMaterialRevisions()) {
-            assertThat(materialRevision.isChanged()).isTrue();
+            softly.assertThat(materialRevision.isChanged()).isTrue();
         }
-        assertThat(bisectAfterBisectBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(1);
+        softly.assertThat(bisectAfterBisectBuildCause.getMaterialRevisions().getRevisions().size()).isEqualTo(1);
     }
 
     @Test
@@ -383,8 +401,8 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        BuildCause mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        BuildCause mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         verifyChanged(svn2, mingleBuildCause, true);
         verifyChanged(svn1, mingleBuildCause, false);//this should not have changed, as foo.c was already built in the previous instance
 
@@ -393,8 +411,8 @@ public class BuildCauseProducerServiceIntegrationTest {
         mingleConfig = configHelper.replaceMaterialForPipeline(MINGLE_PIPELINE_NAME, svn1.config());
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         verifyChanged(svn1, mingleBuildCause, false);//this should not have changed, as foo.c was already built in the previous instance
         runAndPassWith(svn1, "baz.c", svnRepository);
 
@@ -404,8 +422,8 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         verifyChanged(svn2, mingleBuildCause, false);
         verifyChanged(svn1, mingleBuildCause, true);
     }
@@ -418,7 +436,7 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
 
-        BuildCause mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        BuildCause mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         assertThat(mingleBuildCause).isNull();
 
         svn1.setFolder("another_repo");
@@ -426,8 +444,8 @@ public class BuildCauseProducerServiceIntegrationTest {
 
         scheduleHelper.autoSchedulePipelinesWithRealMaterials(MINGLE_PIPELINE_NAME);
 
-        assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
-        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(MINGLE_PIPELINE_NAME));
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().keySet()).contains(cis(MINGLE_PIPELINE_NAME));
+        mingleBuildCause = pipelineScheduleQueue.toBeScheduled().get(cis(MINGLE_PIPELINE_NAME));
         verifyChanged(svn1, mingleBuildCause, false);//because material configuration changed, and not actual revisions
     }
 
@@ -456,16 +474,16 @@ public class BuildCauseProducerServiceIntegrationTest {
         scheduleOptions.shouldPerformMDUBeforeScheduling(false);
         service.manualSchedulePipeline(username, manualTriggerPipeline.name(), scheduleOptions, result);
 
-        assertThat(result.isSuccess()).isTrue();
-        assertThat(result.message()).isEqualTo(String.format("Request to schedule pipeline %s accepted", manualTriggerPipeline.name()));
-        assertThat(materialUpdateStatusNotifier.hasListenerFor(manualTriggerPipeline)).isFalse();
-        assertThat(triggerMonitor.isAlreadyTriggered(manualTriggerPipeline.name())).isFalse();
+        softly.assertThat(result.isSuccess()).isTrue();
+        softly.assertThat(result.message()).isEqualTo(String.format("Request to schedule pipeline %s accepted", manualTriggerPipeline.name()));
+        softly.assertThat(materialUpdateStatusNotifier.hasListenerFor(manualTriggerPipeline)).isFalse();
+        softly.assertThat(triggerMonitor.isAlreadyTriggered(manualTriggerPipeline.name())).isFalse();
 
         BuildCause buildCause = pipelineScheduleQueue.toBeScheduled().get(manualTriggerPipeline.name());
-        assertNotNull(buildCause);
-        assertThat(buildCause.getApprover()).isEqualTo(username.getDisplayName());
-        assertThat(buildCause.getMaterialRevisions().numberOfRevisions()).isEqualTo(1);
-        assertThat(buildCause.getMaterialRevisions().getModifications(materialForManualTriggerPipeline).getRevision()).isEqualTo("s1");
+        softly.assertThat(buildCause).isNotNull();
+        softly.assertThat(buildCause.getApprover()).isEqualTo(username.getDisplayName());
+        softly.assertThat(buildCause.getMaterialRevisions().numberOfRevisions()).isEqualTo(1);
+        softly.assertThat(buildCause.getMaterialRevisions().getModifications(materialForManualTriggerPipeline).getRevision()).isEqualTo("s1");
     }
 
     @Test
@@ -474,7 +492,7 @@ public class BuildCauseProducerServiceIntegrationTest {
         repoConfig.getRules().add(new Allow("refer", "*", "*"));
         configHelper.addConfigRepo(repoConfig);
         PartialConfig partialConfig = PartialConfigMother.withPipelineMultipleMaterials("remote_pipeline", new RepoConfigOrigin(repoConfig, "4567"));
-        PipelineConfig remotePipeline = partialConfig.getGroups().first().getPipelines().get(0);
+        PipelineConfig remotePipeline = partialConfig.getGroups().getFirst().getPipelines().getFirst();
         GitMaterial git = u.wf((GitMaterial) new MaterialConfigConverter().toMaterial(remotePipeline.materialConfigs().getGitMaterial()), "git");
         u.checkinInOrder(git, u.d(1), "g1r1");
         SvnMaterial svn = u.wf((SvnMaterial) new MaterialConfigConverter().toMaterial(remotePipeline.materialConfigs().getSvnMaterial()), "svn");
@@ -486,15 +504,24 @@ public class BuildCauseProducerServiceIntegrationTest {
         scheduleOptions.shouldPerformMDUBeforeScheduling(false);
 
         service.manualSchedulePipeline(username, remotePipeline.name(), scheduleOptions, result);
-        assertThat(result.isSuccess()).isTrue();
-        assertThat(result.message()).isEqualTo("Request to schedule pipeline remote_pipeline accepted");
-        assertThat(materialUpdateStatusNotifier.hasListenerFor(remotePipeline)).isTrue();
-        assertMDUPendingForMaterial(remotePipeline, configRepoMaterial);
-        assertMDUNotPendingForMaterial(remotePipeline, svn);
-        assertMDUNotPendingForMaterial(remotePipeline, git);
-        assertThat(triggerMonitor.isAlreadyTriggered(remotePipeline.name())).isTrue();
-        BuildCause buildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(remotePipeline.name().toString()));
-        assertNull(buildCause);
+
+        // Accepted synchronously; an update of the config repo material - and only the config repo material - is
+        // triggered asynchronously even though the MDU option was off. (Race-free assertions on exactly which
+        // materials have updates *requested* for the various trigger modes also live in
+        // BuildCauseProducerServiceTest against a mocked MaterialUpdateService.)
+        softly.assertThat(result.isSuccess()).isTrue();
+        softly.assertThat(result.message()).isEqualTo("Request to schedule pipeline remote_pipeline accepted");
+
+        awaitUpdateOf(configRepoMaterial);
+        dbHelper.waitForMaterialUpdatesNotInProgress();
+        softly.assertThat(wasUpdated(svn)).describedAs("pipeline's own svn material should not have been updated").isFalse();
+        softly.assertThat(wasUpdated(git)).describedAs("pipeline's own git material should not have been updated").isFalse();
+
+        // Scheduling was deferred pending the config repo material update rather than happening immediately (compare
+        // the non-config-repo MDU-off case); since that update failed (fake URL) the pipeline is never scheduled,
+        // and the trigger lock is released once the update's completion has been fully processed.
+        awaitTriggerReleased(remotePipeline);
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().get(remotePipeline.name())).isNull();
     }
 
     @Test
@@ -502,31 +529,44 @@ public class BuildCauseProducerServiceIntegrationTest {
         scheduleOptions.shouldPerformMDUBeforeScheduling(true);
         service.manualSchedulePipeline(username, manualTriggerPipeline.name(), scheduleOptions, result);
 
-        assertThat(materialUpdateStatusNotifier.hasListenerFor(manualTriggerPipeline)).isTrue();
-        assertMDUPendingForMaterial(manualTriggerPipeline, materialForManualTriggerPipeline);
-        assertThat(result.isSuccess()).isTrue();
-        assertThat(result.message()).isEqualTo(String.format("Request to schedule pipeline %s accepted", manualTriggerPipeline.name()));
-        assertThat(triggerMonitor.isAlreadyTriggered(manualTriggerPipeline.name())).isTrue();
-        BuildCause buildCause = pipelineScheduleQueue.toBeScheduled().get(new CaseInsensitiveString(manualTriggerPipeline.name().toString()));
-        assertNull(buildCause);
+        softly.assertThat(result.isSuccess()).isTrue();
+        softly.assertThat(result.message()).isEqualTo(String.format("Request to schedule pipeline %s accepted", manualTriggerPipeline.name()));
+
+        awaitUpdateOf(materialForManualTriggerPipeline);
+
+        // Scheduling was deferred pending the material update rather than happening immediately (compare the MDU-off
+        // case, which schedules from database state without waiting); since the update failed (fake URL) the
+        // pipeline is never scheduled, and the trigger lock is released once the completion has been processed.
+        awaitTriggerReleased(manualTriggerPipeline);
+        softly.assertThat(pipelineScheduleQueue.toBeScheduled().get(manualTriggerPipeline.name())).isNull();
     }
 
-    private void assertMDUPendingForMaterial(PipelineConfig remotePipeline, Material material) {
-        assertMDUPending(remotePipeline, material, true);
+    private void awaitUpdateOf(Material material) {
+        await()
+            .atMost(10, TimeUnit.SECONDS)
+            .alias("No update of " + material.getUriForDisplay() + " was ever triggered")
+            .until(() -> wasUpdated(material));
     }
 
-    private void assertMDUNotPendingForMaterial(PipelineConfig remotePipeline, Material material) {
-        assertMDUPending(remotePipeline, material, false);
+    /**
+     * The trigger lock is the last state released once the async material updates a manual trigger waits on have
+     * been fully processed (see WaitForPipelineMaterialUpdate#produceBuildCauseForPipeline), after which the
+     * scheduling outcome can be asserted race-free.
+     */
+    private void awaitTriggerReleased(PipelineConfig pipelineConfig) {
+        await()
+            .atMost(10, TimeUnit.SECONDS)
+            .alias("Trigger of " + pipelineConfig.name() + " was never released")
+            .until(() -> !triggerMonitor.isAlreadyTriggered(pipelineConfig.name()));
     }
 
-    private void assertMDUPending(PipelineConfig remotePipeline, Material material, boolean pending) {
-        ConcurrentMap<String, MaterialUpdateStatusListener> pendingListeners = ReflectionUtil.getField(materialUpdateStatusNotifier, "pending");
-        assertThat(pendingListeners.get(CaseInsensitiveString.str(remotePipeline.name())).isListeningFor(material)).isEqualTo(pending);
+    private boolean wasUpdated(Material material) {
+        return updatedMaterials.stream().anyMatch(updated -> updated.isSameFlyweight(material));
     }
 
     private void verifyChanged(Material material, BuildCause bc, final boolean changed) {
         MaterialRevision svn2MaterialRevision = bc.getMaterialRevisions().findRevisionForFingerPrint(material.getFingerprint());
-        assertThat(svn2MaterialRevision.isChanged()).describedAs("material revision " + svn2MaterialRevision + " was marked as" + (changed ? " not" : "") + " changed").isEqualTo(changed);
+        softly.assertThat(svn2MaterialRevision.isChanged()).describedAs("material revision " + svn2MaterialRevision + " was marked as" + (changed ? " not" : "") + " changed").isEqualTo(changed);
     }
 
     @SuppressWarnings("UnusedReturnValue")
@@ -549,7 +589,7 @@ public class BuildCauseProducerServiceIntegrationTest {
         BuildCause buildCause = BuildCause.createWithModifications(mingleRev, "boozer");
         latestPipeline = PipelineMother.schedule(mingleConfig, buildCause);
         latestPipeline = pipelineDao.saveWithStages(latestPipeline);
-        dbHelper.passStage(latestPipeline.getStages().first());
+        dbHelper.passStage(latestPipeline.getStages().getFirst());
     }
 
     private MaterialRevisions checkinFile(SvnMaterial svn, String checkinFile, final SvnTestRepo svnRepository) throws Exception {

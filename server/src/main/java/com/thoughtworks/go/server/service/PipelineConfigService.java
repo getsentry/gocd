@@ -20,24 +20,20 @@ import com.thoughtworks.go.config.commands.EntityConfigUpdateCommand;
 import com.thoughtworks.go.config.exceptions.EntityType;
 import com.thoughtworks.go.config.exceptions.GoConfigInvalidException;
 import com.thoughtworks.go.config.pluggabletask.PluggableTask;
-import com.thoughtworks.go.config.remote.ConfigOrigin;
 import com.thoughtworks.go.config.update.*;
 import com.thoughtworks.go.domain.PipelineGroups;
-import com.thoughtworks.go.domain.Task;
 import com.thoughtworks.go.server.domain.Username;
-import com.thoughtworks.go.server.presentation.CanDeleteResult;
 import com.thoughtworks.go.server.service.result.LocalizedOperationResult;
 import com.thoughtworks.go.server.service.tasks.PluggableTaskService;
-import com.thoughtworks.go.util.Node;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+import static com.thoughtworks.go.config.CaseInsensitiveString.cis;
 import static com.thoughtworks.go.config.CaseInsensitiveString.str;
 import static com.thoughtworks.go.i18n.LocalizedMessage.entityConfigValidationFailed;
 import static com.thoughtworks.go.i18n.LocalizedMessage.saveFailedWithReason;
@@ -67,61 +63,12 @@ public class PipelineConfigService {
         this.externalArtifactsService = externalArtifactsService;
     }
 
-    public Map<CaseInsensitiveString, CanDeleteResult> canDeletePipelines() {
-        CruiseConfig cruiseConfig = goConfigService.getCurrentConfig();
-        Map<CaseInsensitiveString, CanDeleteResult> nameToCanDeleteIt = new HashMap<>();
-        Hashtable<CaseInsensitiveString, Node> hashtable = cruiseConfig.getDependencyTable();
-        List<CaseInsensitiveString> pipelineNames = cruiseConfig.getAllPipelineNames();
-
-        for (CaseInsensitiveString pipelineName : pipelineNames) {
-            ConfigOrigin origin = pipelineConfigOrigin(cruiseConfig, pipelineName);
-            if (origin != null && !origin.isLocal()) {
-                nameToCanDeleteIt.put(pipelineName, new CanDeleteResult(false, "Cannot delete pipeline '" + pipelineName + "' defined in configuration repository '" + origin.displayName() + "'."));
-            } else {
-                CaseInsensitiveString envName = environmentUsedIn(cruiseConfig, pipelineName);
-                if (envName != null) {
-                    nameToCanDeleteIt.put(pipelineName, new CanDeleteResult(false, "Cannot delete pipeline '" + pipelineName + "' as it is present in environment '" + envName + "'."));
-                } else {
-                    CaseInsensitiveString downStream = downstreamOf(hashtable, pipelineName);
-                    if (downStream != null) {
-                        nameToCanDeleteIt.put(pipelineName, new CanDeleteResult(false, "Cannot delete pipeline '" + pipelineName + "' as pipeline '" + downStream + "' depends on it."));
-                    } else {
-                        nameToCanDeleteIt.put(pipelineName, new CanDeleteResult(true, "Delete this pipeline."));
-                    }
-                }
-            }
-        }
-        return nameToCanDeleteIt;
-    }
-
-    private ConfigOrigin pipelineConfigOrigin(CruiseConfig cruiseConfig, final CaseInsensitiveString pipelineName) {
-        PipelineConfig pipelineConfig = cruiseConfig.pipelineConfigByName(pipelineName);
-        if (pipelineConfig == null)
-            return null;
-        return pipelineConfig.getOrigin();
-    }
-
-    private CaseInsensitiveString downstreamOf(Hashtable<CaseInsensitiveString, Node> pipelineToUpstream,
-                                               final CaseInsensitiveString pipelineName) {
-        for (Map.Entry<CaseInsensitiveString, Node> entry : pipelineToUpstream.entrySet()) {
-            if (entry.getValue().hasDependency(pipelineName)) {
-                return entry.getKey();
-            }
-        }
-        return null;
-    }
-
-    private CaseInsensitiveString environmentUsedIn(CruiseConfig cruiseConfig,
-                                                    final CaseInsensitiveString pipelineName) {
-        return cruiseConfig.getEnvironments().findEnvironmentNameForPipeline(pipelineName);
-    }
-
     public PipelineConfig pipelineConfigNamed(String pipelineName) {
-        return goConfigService.pipelineConfigNamed(new CaseInsensitiveString(pipelineName));
+        return goConfigService.pipelineConfigNamed(cis(pipelineName));
     }
 
     public PipelineConfig getPipelineConfig(String pipelineName) {
-        return goConfigService.getMergedConfigForEditing().getPipelineConfigByName(new CaseInsensitiveString(pipelineName));
+        return goConfigService.getMergedConfigForEditing().getPipelineConfigByName(cis(pipelineName));
     }
 
     private void update(Username currentUser,
@@ -135,7 +82,9 @@ public class PipelineConfigService {
                 if (!result.hasMessage()) {
                     result.unprocessableEntity(entityConfigValidationFailed(pipelineConfig.getClass().getAnnotation(ConfigTag.class).value(), str(pipelineConfig.name()), e.getMessage()));
                 }
-            } else if (!(e instanceof ConfigUpdateCheckFailedException)) {
+            } else if (!(e instanceof ConfigUpdateCheckFailedException) && !result.hasMessage()) {
+                // A command that already recorded a specific 4xx (e.g. notFound/unprocessableEntity) before aborting
+                // must not have it clobbered by a generic 500; only genuine, un-described failures become 500.
                 LOGGER.error(e.getMessage(), e);
                 result.internalServerError(saveFailedWithReason(e.getMessage()));
             }
@@ -148,24 +97,24 @@ public class PipelineConfigService {
                                      final String md5,
                                      final LocalizedOperationResult result) {
         validatePluggableTasks(pipelineConfig);
-        UpdatePipelineConfigCommand updatePipelineConfigCommand = new UpdatePipelineConfigCommand(goConfigService, entityHashingService, pipelineConfig, updatedGroupName, currentUser, md5, result, externalArtifactsService);
+        UpdatePipelineConfigCommand updatePipelineConfigCommand = new UpdatePipelineConfigCommand(goConfigService, securityService, entityHashingService, pipelineConfig, updatedGroupName, currentUser, md5, result, externalArtifactsService);
         update(currentUser, pipelineConfig, result, updatePipelineConfigCommand);
     }
 
     public PipelineGroups viewableGroupsFor(Username username) {
-        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.hasViewPermissionForGroup(str(username.getUsername()), pipelineConfigs.getGroup()));
+        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.hasViewPermissionForGroup(username, pipelineConfigs.getGroup()));
     }
 
     public PipelineGroups adminGroupsForIncludingConfigRepos(Username username) {
-        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.isUserAdminOfGroup(username.getUsername(), pipelineConfigs.getGroup()));
+        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.hasAdminPermissionForGroup(username, pipelineConfigs.getGroup()));
     }
 
-    public PipelineGroups viewableOrOperatableGroupsForIncludingConfigRepos(Username username) {
-        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.hasOperatePermissionForGroup(username.getUsername(), pipelineConfigs.getGroup()));
+    public PipelineGroups operableGroupsForIncludingConfigRepos(Username username) {
+        return groupsMatchingFilter(goConfigService.cruiseConfig(), pipelineConfigs -> securityService.hasOperatePermissionForGroup(username, pipelineConfigs.getGroup()));
     }
 
     public PipelineGroups viewableGroupsForUserIncludingConfigRepos(Username username) {
-        return groupsMatchingFilter(goConfigService.getMergedConfigForEditing(), pipelineConfigs -> securityService.hasViewPermissionForGroup(str(username.getUsername()), pipelineConfigs.getGroup()));
+        return groupsMatchingFilter(goConfigService.getMergedConfigForEditing(), pipelineConfigs -> securityService.hasViewPermissionForGroup(username, pipelineConfigs.getGroup()));
     }
 
     private PipelineGroups groupsMatchingFilter(CruiseConfig cruiseConfig, Predicate<PipelineConfigs> predicate) {
@@ -189,13 +138,13 @@ public class PipelineConfigService {
                                                                    LocalizedOperationResult result,
                                                                    String groupName) {
         validatePluggableTasks(pipelineConfig);
-        return new CreatePipelineConfigCommand(goConfigService, pipelineConfig, currentUser, result, groupName, externalArtifactsService);
+        return new CreatePipelineConfigCommand(goConfigService, securityService, pipelineConfig, currentUser, result, groupName, externalArtifactsService);
     }
 
     public void deletePipelineConfig(final Username currentUser,
                                      final PipelineConfig pipelineConfig,
                                      final LocalizedOperationResult result) {
-        DeletePipelineConfigCommand deletePipelineConfigCommand = new DeletePipelineConfigCommand(goConfigService, pipelineConfig, currentUser, result);
+        DeletePipelineConfigCommand deletePipelineConfigCommand = new DeletePipelineConfigCommand(securityService, pipelineConfig, currentUser, result);
         update(currentUser, pipelineConfig, result, deletePipelineConfigCommand);
         if (result.isSuccessful()) {
             result.setMessage(EntityType.Pipeline.deleteSuccessful(pipelineConfig.name()));
@@ -203,23 +152,9 @@ public class PipelineConfigService {
     }
 
     private void validatePluggableTasks(PipelineConfig config) {
-        for (PluggableTask task : pluggableTask(config)) {
+        for (PluggableTask task : StageConfig.allPluggableTasks(config.getStages())) {
             pluggableTaskService.isValid(task);
         }
-    }
-
-    private List<PluggableTask> pluggableTask(PipelineConfig config) {
-        List<PluggableTask> tasks = new ArrayList<>();
-        for (StageConfig stageConfig : config.getStages()) {
-            for (JobConfig jobConfig : stageConfig.getJobs()) {
-                for (Task task : jobConfig.getTasks()) {
-                    if (task instanceof PluggableTask) {
-                        tasks.add((PluggableTask) task);
-                    }
-                }
-            }
-        }
-        return tasks;
     }
 
     public int totalPipelinesCount() {
@@ -231,5 +166,4 @@ public class PipelineConfigService {
                                             Username currentUser) {
         goConfigService.updateConfig(new ExtractTemplateFromPipelineEntityConfigUpdateCommand(securityService, pipelineName, templateName, currentUser), currentUser);
     }
-
 }
