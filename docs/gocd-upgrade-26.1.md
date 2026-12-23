@@ -17,7 +17,8 @@ HTTP API and plugin API changelogs:
 - [Upstream source comparison](https://github.com/gocd/gocd/compare/25.2.0...26.1.0)
 
 26.1 includes security fixes and requires Java 21 or later. The build uses JDK 25
-and Node 24; bundled server Java is 25.0.3+9. `mise.toml` pins this toolchain. Older agent bootstrappers running Java 21 can download the
+and Node 24; bundled server Java is 25.0.5.1+2, not upstream's
+25.0.3+9, which has CVE-2026-114938 (Java4Shell). `mise.toml` pins this toolchain. Older agent bootstrappers running Java 21 can download the
 matching agent implementation from the server. Pin the elastic bootstrapper and
 static image to 26.1 anyway to keep future upgrades predictable.
 
