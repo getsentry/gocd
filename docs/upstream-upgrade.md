@@ -17,6 +17,9 @@ security changes made since 26.2.
   devinfra-deployment-service already send one.
 - **Config.** `schemaVersion` is still 139.
 - **Removed APIs.** The historical config XML API is gone and Feeds v1 is deprecated. We call neither.
+- **Removed page.** `/go/tab/pipeline/history/<name>` is a 404 now. Link to
+  `/go/pipeline/activity/<name>`, which works in 25.2 too. deploy-tools, eng-pipes and an ops workflow
+  link to the old one.
 - **Database.** 26.1 dropped one table (see [Rolling back](#rolling-back)). There are no migrations
   after it.
 - **Plugins.** The external plugins keep their versions. The bundled YAML plugin moves to 2.1.1.

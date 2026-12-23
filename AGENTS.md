@@ -281,8 +281,8 @@ contains:
 - **Pipeline control:** the agent CLIs call the GoCD API with a bot token and `X-GoCD-Confirm: true`
   (`gocd_agent/scripts/scripts/gocd/gocd_api.py`). They pause, cancel, unlock, re-run stages,
   trigger pipelines, and find the last good SHA.
-- **Notifications:** the webhook notifier plugin posts pipeline events to eng-pipes,
-  devinfra-metrics, and deploy-tools. Endpoints are set by hand in plugin settings.
+- **Notifications:** the webhook notifier plugin posts pipeline events to the
+  receivers listed in `terraform/README.md`. Endpoints are set by hand in plugin settings.
 
 ### GoCD deploys itself
 
@@ -311,7 +311,7 @@ External plugins are installed by `GOCD_PLUGIN_INSTALL_<name>` in
 | `getsentry-google-iap` | `net.getsentry.gocd.google-iap-authorization` | `getsentry/gocd-google-iap-authorization-plugin` v0.0.6 | The only `authConfig`: users authenticate through Google IAP; roles come from `role_groups_sync.py` |
 | `jsonnet-config-plugin` | `jsonnet.config.plugin` | `getsentry/gocd-jsonnet-config-plugin` v0.2.1 | Config repos for almost all deploy targets; needs `jsonnet` and `jb` on the server image; settings applied by hand |
 | `script-executor` | `script-executor` | `getsentry/script-executor-task` 1.0.3-156 | Runs `script:` tasks in pipelines |
-| `getsentry-webhook-notifier` | `net.getsentry.gocd.webhook-notifier` | `getsentry/gocd-webhook-notification-plugin` v1.2.0 | Posts pipeline events to eng-pipes, devinfra-metrics, and deploy-tools; endpoints set by hand |
+| `getsentry-webhook-notifier` | `net.getsentry.gocd.webhook-notifier` | `getsentry/gocd-webhook-notification-plugin` 1.6.0 | Posts pipeline events to the receivers listed in `terraform/README.md`; endpoints set by hand |
 | `docker-registry-artifact-plugin` | `cd.go.artifact.docker.registry` | `gocd/docker-registry-artifact-plugin` v1.3.1-270 | Installed but apparently unused: `gocd_autoconfig.py` renders no `artifactStores`, and nothing in devinfra-deployment-service references it |
 
 These plugins are bundled into the server zip by this repo (`tw-go-plugins/build.gradle`):
