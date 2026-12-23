@@ -198,5 +198,15 @@ jruby-rack 1.3.1 and Rack 3.2 from [upstream's JRuby 10 change](https://github.c
 which is not in an upstream release yet. It also moves Rails from 7.2 to 8.0.5.2, because Rails 7.2
 has no release with the fixes. Upstream stays on Rails 7.2, so check this again at the next merge.
 
+Jackson moves to 2.22.4 and `yarn.lock` is refreshed for the same reason.
+
+These findings stay open:
+
+- Spring 4.3, Spring Security 4.2, Hibernate 3.6 and Jetty 10 have no public fixed release. Upstream
+  GoCD 26.2 ships the same versions. Upstream's main branch has moved to Jetty 12.
+- H2 1.4 is on the classpath, but we run on PostgreSQL.
+- tar, glob, minimatch, css-what, domutils and one ws copy need major versions that their parents
+  don't accept. They are build and test tools and don't ship in the server.
+
 The `Dockerfile` installs the JDK, JRE, Node and Yarn with mise. Yarn's SHA-256 is the one declared
 in upstream's `package.json`, so Corepack is not needed.
